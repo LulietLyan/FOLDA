@@ -1,0 +1,100 @@
+{
+  "operators": [
+    {
+      "op": "causal",
+      "backend": "accelerate",
+      "name": "accelerate_serial",
+      "block": 256,
+      "late": true,
+      "partition": "serial"
+    },
+    {
+      "op": "causal",
+      "backend": "accelerate",
+      "name": "accelerate_contiguous",
+      "block": 256,
+      "late": true,
+      "partition": "contiguous"
+    },
+    {
+      "op": "causal",
+      "backend": "accelerate",
+      "name": "accelerate_pairs",
+      "block": 256,
+      "late": true,
+      "partition": "pairs"
+    },
+    {
+      "op": "causal",
+      "backend": "mpgemm",
+      "name": "mpgemm_serial",
+      "block": 256,
+      "late": true,
+      "partition": "serial"
+    },
+    {
+      "op": "causal",
+      "backend": "mpgemm",
+      "name": "mpgemm_contiguous",
+      "block": 256,
+      "late": true,
+      "partition": "contiguous"
+    },
+    {
+      "op": "causal",
+      "backend": "mpgemm",
+      "name": "mpgemm_pairs",
+      "block": 256,
+      "late": true,
+      "partition": "pairs"
+    },
+    {
+      "op": "causal",
+      "backend": "maxmul",
+      "name": "maxmul_serial",
+      "block": 256,
+      "late": true,
+      "partition": "serial"
+    },
+    {
+      "op": "causal",
+      "backend": "maxmul",
+      "name": "maxmul_contiguous",
+      "block": 256,
+      "late": true,
+      "partition": "contiguous"
+    },
+    {
+      "op": "causal",
+      "backend": "maxmul",
+      "name": "maxmul_pairs",
+      "block": 256,
+      "late": true,
+      "partition": "pairs"
+    },
+    {
+      "op": "causal",
+      "backend": "sme",
+      "name": "sme_serial",
+      "block": 256,
+      "late": true,
+      "partition": "serial"
+    },
+    {
+      "op": "causal",
+      "backend": "sme",
+      "name": "sme_contiguous",
+      "block": 256,
+      "late": true,
+      "partition": "contiguous"
+    },
+    {
+      "op": "causal",
+      "backend": "sme",
+      "name": "sme_pairs",
+      "block": 256,
+      "late": true,
+      "partition": "pairs"
+    }
+  ]
+}

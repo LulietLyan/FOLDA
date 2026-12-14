@@ -1,0 +1,4 @@
+92640fb97222fd0a698ff28ce0c3782c172623f8d6c609b557636a80f28fb946  LICENSE
+dfc6cb64a28de3d7425beb06bb3f7c146f74b46a3bc5c43a121edde4e6256a02  python/triton/compiler/compiler.py
+c5d3403b88b5bb728f8ac78c55163198e418430f126c842892c68cb4b6baaa78  python/triton/backends/compiler.py
+da65433563915662d7562295f50014afcbcc6b864eb0d28628c155e98ab21e10  third_party/cpu/backend/compiler.py

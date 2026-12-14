@@ -15,3 +15,14 @@ __pycache__/
 # Generated measurement artifacts
 /output/*
 !/output/.gitignore
+
+# Local workspace links, research notes and full experiment snapshots
+/references
+/proposals
+/experiments/
+/.vscode/
+/.idea/
+*.so
+*.dylib
+*.o
+*.a

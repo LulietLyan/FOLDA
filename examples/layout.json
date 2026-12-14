@@ -1,0 +1,101 @@
+{
+  "width": 1024,
+  "hidden": 3072,
+  "functions": [
+    {
+      "name": "accelerate",
+      "options": {
+        "library": "accelerate"
+      }
+    },
+    {
+      "name": "mpgemm",
+      "options": {
+        "library": "mpgemm"
+      }
+    },
+    {
+      "name": "maxmul",
+      "options": {
+        "library": "maxmul"
+      }
+    },
+    {
+      "name": "wide_pad",
+      "options": {
+        "projection": "joined",
+        "pad": 32
+      }
+    },
+    {
+      "name": "split_pad",
+      "options": {
+        "projection": "separate",
+        "pad": 32
+      }
+    },
+    {
+      "name": "sme64_pack",
+      "options": {
+        "projection": "sme64",
+        "panel": true
+      }
+    },
+    {
+      "name": "sme64_max",
+      "options": {
+        "projection": "sme64",
+        "panel": true,
+        "library": "maxmul"
+      }
+    },
+    {
+      "name": "sme64_repack",
+      "options": {
+        "projection": "sme64",
+        "panel": true,
+        "handoff": "repack"
+      }
+    },
+    {
+      "name": "sme64_reverse",
+      "options": {
+        "projection": "sme64",
+        "panel": true,
+        "handoff": "reverse"
+      }
+    },
+    {
+      "name": "sme64_vertical",
+      "options": {
+        "projection": "sme64",
+        "panel": true,
+        "handoff": "vertical"
+      }
+    },
+    {
+      "name": "paired_repack",
+      "options": {
+        "projection": "paired",
+        "panel": true,
+        "handoff": "repack"
+      }
+    },
+    {
+      "name": "paired_reverse",
+      "options": {
+        "projection": "paired",
+        "panel": true,
+        "handoff": "reverse"
+      }
+    },
+    {
+      "name": "paired_vertical",
+      "options": {
+        "projection": "paired",
+        "panel": true,
+        "handoff": "vertical"
+      }
+    }
+  ]
+}

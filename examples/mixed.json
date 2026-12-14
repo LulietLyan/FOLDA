@@ -1,0 +1,68 @@
+{
+  "width": 1280,
+  "hidden": 3456,
+  "functions": [
+    {
+      "name": "accelerate",
+      "options": {
+        "library": "accelerate"
+      }
+    },
+    {
+      "name": "mpgemm",
+      "options": {
+        "library": "mpgemm"
+      }
+    },
+    {
+      "name": "maxmul",
+      "options": {
+        "library": "maxmul"
+      }
+    },
+    {
+      "name": "gemv",
+      "options": {
+        "vector": "blas"
+      }
+    },
+    {
+      "name": "sme_direct",
+      "options": {
+        "projection": "sme64",
+        "panel": true,
+        "handoff": "reverse"
+      }
+    },
+    {
+      "name": "gated",
+      "options": {
+        "vector": "tile",
+        "tasks": 8,
+        "panel": true,
+        "fuse_gate": true
+      }
+    },
+    {
+      "name": "split",
+      "options": {
+        "vector": "tile",
+        "tasks": 8,
+        "panel": true,
+        "fuse_gate": false
+      }
+    }
+  ],
+  "switches": [
+    {
+      "name": "auto_gated",
+      "one": "gated",
+      "many": "sme_direct"
+    },
+    {
+      "name": "auto_split",
+      "one": "split",
+      "many": "sme_direct"
+    }
+  ]
+}
