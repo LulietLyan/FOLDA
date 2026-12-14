@@ -36,7 +36,9 @@ struct Worker {
 
 // The output slice for the current query is still dead when Q is packed.
 // It has capacity for the last padded row group in the benchmark driver.
-template<bool Trace>
+// With Offsets, each event has a raw and a scratch offset in one arena.
+// This mode only supports in-place maps and consumer conversion.
+template<bool Trace, bool Offsets=false>
 void execute(int s,int d,int workers,int ne,int capacity,int tmp_size,int producer,int early,int storage,
              const Range* ranges,const Tile* tiles,const Step* events,const Slots* slots,
              float* q,float* k,float* v,float* y,float* work,int64_t* times){
@@ -45,7 +47,7 @@ void execute(int s,int d,int workers,int ne,int capacity,int tmp_size,int produc
     auto keys=work;
     auto values=keys+s*d;
     auto scores=values+s*d;
-    auto tmp=scores+(producer?3:2)*capacity;
+    auto tmp=scores+(Offsets?capacity:(producer?3:2)*capacity);
     auto scratch=tmp+tmp_size;
     auto scales=scratch+workers*s;
     keys64(s,d,k,keys);
@@ -65,8 +67,8 @@ void execute(int s,int d,int workers,int ne,int capacity,int tmp_size,int produc
         auto [a,m,l,h]=tiles[i];
         int n=h-l;
         int bank=overlap?i%2:0;
-        auto raw=scores+slots[i].src*capacity;
-        auto mapped=scores+slots[i].dst*capacity;
+        auto raw=scores+(Offsets?slots[z].src:slots[i].src*capacity);
+        auto mapped=scores+(Offsets?slots[z].dst:slots[i].dst*capacity);
         auto dst=y+(a+first)*d;
         if constexpr(Trace)start=Clock::now();
         switch(op){
@@ -86,7 +88,8 @@ void execute(int s,int d,int workers,int ne,int capacity,int tmp_size,int produc
             dispatch_group_wait(groups[bank],DISPATCH_TIME_FOREVER);
             break;
         case 3:
-            if(producer)product<true,false,true>(rows,n,d,s,nullptr,values+l*64,dst,mapped);
+            if constexpr(Offsets)product<true>(rows,n,d,s,raw+first*n,values+l*64,dst,mapped);
+            else if(producer)product<true,false,true>(rows,n,d,s,nullptr,values+l*64,dst,mapped);
             else if(storage==2){
                 if(!first)convert(m,n,raw,tmp);
                 product<true,false,true>(rows,n,d,s,nullptr,values+l*64,dst,tmp+first*n);

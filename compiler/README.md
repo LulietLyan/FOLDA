@@ -56,6 +56,20 @@ PYTHONPATH=compiler python3 -B -m folda examples/attention.json /tmp/folda-atten
 python3 -B compiler/test_operators.py
 ```
 
+## 从分块依赖推导顺序和地址
+
+[实验性调度器](folda/wave.py)接受分块任务图，按依赖和消费延迟产生合法顺序，插入异步等待，检查独占更新并生成临时区的字节偏移。按块号、依赖深度和输入次序确定同轮任务的先后。通过现有的[生命周期分析](folda/lifetime.py)计算存活区间，再比较按空隙分配与先分槽后定容量的方案。[图构造](folda/row_graph.py)覆盖 RMSNorm 多路投影和分组查询注意力，实际资源、布局和任务语义仍由各前端声明。该路径与 JSON 和 FX 独立，使用可信静态计划。
+
+[实机实验和复算](../benchmarks/wave/README.md)固定算术顺序，比较提前提交、立即等待、不同地址和固定分块。可在任意主机运行以下示例。将提前量改成零，可以看到两块归一化结果共用一块地址。
+
+```python
+# PYTHONPATH=compiler
+from folda.row_graph import projections
+plan, steps = projections(128, 4096, 3, 64, vector=True, ahead=1)
+print(plan.peak, plan.extent)  # 2097152 2097152
+print(steps[:3])              # 两次提交，随后等待第一块
+```
+
 ## 下一步的编译流程
 
 1. **图和语义。** 将专用描述扩展为带形状、类型、步长、别名和使用者信息的算子图。先识别同一输入的两个投影和唯一的逐元素消费者。若任一中间结果有其他使用者，须保留其值或放弃改写。
