@@ -14,6 +14,9 @@ case $phase in
     screen) seeds="127 331 659" ;;
     verify) seeds="211 463 907 1187 1367" ;;
     flow) seeds="223 431 761 1087 1423" ;;
+    pilot) seeds="1613 1901 2099" ;;
+    holdout) seeds="2621 2819 3011 3203 3529" ;;
+    ablate) seeds="4021 4211 4421 4621 4861" ;;
     *) exit 2 ;;
 esac
 export VECLIB_MAXIMUM_THREADS=4

@@ -70,13 +70,14 @@ void transpose(int m,int k,const float* x,float* p,const float* gain,
 
 // Packed W has logical [columns/64][panel_k][64] order. panel_k can
 // exceed the current K for attention prefixes. No inactive K is read.
-template<bool Packed,bool Normalize=false>
+template<bool Packed,bool Normalize=false,bool Ready=false>
 __arm_new("za") __arm_locally_streaming __attribute__((noinline))
 static void product(int m,int k,int n,int panel_k,const float* x,const float* w,
                     float* y,float* p,const float* gain=nullptr,const float* scale=nullptr){
     auto pg=svptrue_b32();
     auto pn=svptrue_c32();
-    transpose<Normalize>(m,k,x,p,gain,scale);
+    static_assert(!Ready || !Normalize);
+    if constexpr(!Ready)transpose<Normalize>(m,k,x,p,gain,scale);
     for(int j=0;j<n;j+=64){
         const float* base=w+(Packed?j*panel_k:j);
         for(int i=0;i<m;i+=16){

@@ -9,6 +9,7 @@ import sys
 from time import perf_counter_ns as now
 
 import torch
+from folda.placement import place
 from folda.intervals import cover, schedule, visible, live_cover, peak, pipeline_cover
 
 torch.set_num_threads(4)
@@ -16,6 +17,8 @@ torch.set_num_interop_threads(1)
 lib = ct.CDLL(str(Path("bridge.dylib").resolve()))
 lib.run.restype = None
 lib.run.argtypes = [ct.c_int]*7+[ct.c_void_p]*9
+lib.placed.restype = None
+lib.placed.argtypes = [ct.c_int]*9+[ct.c_void_p]*10
 OPS = ["score","softmax","join","value"]
 # query tokens, heads per KV group, KV length, head dimension, window
 SCREEN = [(1,4,4096,128,0), (128,4,4096,128,0), (1024,4,1024,64,0),
@@ -31,7 +34,18 @@ FLOW = [(192,8,8192,128,0), (4096,4,8192,128,1024),
         (6144,2,6144,128,0), (3072,4,3072,64,0)]
 
 
+PILOT = [(128,4,4096,128,0), (3072,4,3072,64,0), (4096,4,8192,128,1024),
+         (8192,2,8192,128,0), (16384,1,16384,64,0)]
+HOLDOUT = [(1,4,8192,128,0), (13,4,4096,64,0), (4096,2,4096,64,0),
+           (512,8,16384,64,0), (2048,2,4096,128,1536), (8192,1,8192,64,0),
+           (12288,1,12288,128,0), (16384,2,16384,64,0)]
+
+
+ABLATE = [HOLDOUT[i] for i in (2,3,4,5,7)]
+
+
 class Native:
+    fn = lib.run
     def __init__(self, q, k, v, spans, sme, block, pipe, workers, cap=None, cost=0):
         start = now()
         if cap == "flow":
@@ -64,14 +78,53 @@ class Native:
                      *(x.data_ptr() for x in self.tables+[q,k,v,self.out,self.buf]))
 
     def __call__(self):
-        lib.run(*self.args, None)
+        self.fn(*self.args, None)
         return self.out[:-1]
 
     def profile(self):
         times = torch.zeros(5, dtype=torch.int64)
-        lib.run(*self.args, times.data_ptr())
+        self.fn(*self.args, times.data_ptr())
         assert self.buf[-32:].isnan().all() and self.out[-1].isnan().all()
         return times.tolist()
+
+
+class Placed(Native):
+    fn = lib.placed
+
+    def __init__(self,q,k,v,spans,block=128,stripe=0,producer=False,early=False,limit=0,queued=False,storage=0):
+        start = now()
+        rows,d = q.shape
+        s,workers = len(k),3
+        tiles = cover(spans,s,block)
+        ops,slots = place(tiles,stripe,producer,early,limit)
+        events = [(OPS.index(op),i,r,m) for op,i,r,m in ops]
+        cap = max(t.area for t in tiles)
+        tmp = 0 if producer else max(((m+15)//16*16)*(tiles[i].hi-tiles[i].lo)
+                                     for op,i,_,m in ops if op=="value")
+        assert storage in (0,1,2) and not (storage and producer)
+        if storage:
+            tmp = cap
+        buffers = (3 if producer else 2)*cap
+        size = 2*s*d+buffers+tmp+workers*s+rows
+        assert size<2**31 and s*d<2**31 and rows*d<2**31
+        plans = [spans,[list(vars(t).values()) for t in tiles],events,slots]
+        self.tables = [torch.tensor(p,dtype=torch.int32) for p in plans]
+        self.meta = dict(sme=True, workers=workers, storage=storage,limit=limit,queued=queued,stripe=stripe, producer=producer, early=early,
+                         slots=slots, score_bytes=4*buffers, work_bytes=4*size, pack_bytes=tmp*4,
+                         cells=sum(t.area for t in tiles),tiles=plans[1],events=events,plan_ns=now()-start)
+        self.buf = torch.full((size+32,),float("nan"))
+        self.storage = torch.full((((rows+15)//16*16)+1,d),float("nan"))
+        self.out = self.storage[:rows+1]
+        self.inputs = (q,k,v)
+        self.args = (s,d,workers,len(events),cap,tmp,int(producer),1 if early else (2 if queued else 0),storage,
+                     *(x.data_ptr() for x in self.tables+[q,k,v,self.storage,self.buf]))
+
+    def profile(self):
+        self.out = self.storage
+        try:
+            return super().profile()
+        finally:
+            self.out = self.storage[:self.inputs[0].size(0)+1]
 
 
 def reference(q,k,v,spans):
@@ -103,6 +156,22 @@ def methods(q,k,v,spans,phase):
         del specs["joint_sync"]
         specs.update(flow=(True,256,True,3,"flow",65536),
                      flow_sync=(True,256,False,3,"flow",65536))
+    if phase=="ablate":
+        controls = dict(whole={},staged=dict(stripe=16,storage=2),distinct=dict(stripe=16,storage=1),
+                        recycle=dict(stripe=16),stream=dict(limit=1<<20))
+        return {n:Placed(q,k,v,spans,early=True,**spec) for n,spec in controls.items()}
+    if phase in ("pilot","holdout"):
+        controls = dict(half=(True,128,True,3),pipe=(True,256,True,3),
+                        acc_pipe=(False,256,True,3),acc_half=(False,128,True,3))
+        funcs = {n:Native(q,k,v,spans,*spec) for n,spec in controls.items()}
+        variants = dict(whole={},s16=dict(stripe=16),s32=dict(stripe=32),
+                        s64=dict(stripe=64),producer=dict(producer=True),early=dict(early=True))
+        if phase == "holdout":
+            variants = dict(whole={},queued=dict(queued=True),early=dict(early=True),
+                            cap=dict(limit=1<<20),stream=dict(early=True,limit=1<<20),
+                            s16=dict(stripe=16))
+        funcs.update({name:Placed(q,k,v,spans,**opts) for name,opts in variants.items()})
+        return funcs
     return {name:Native(q,k,v,spans,*spec) for name,spec in specs.items()}
 
 
@@ -128,7 +197,8 @@ def test(shape,seed,phase):
     funcs = methods(q,k,v,spans,phase)
     rec = dict(shape=shape, visible=sum(r-l for l,r in spans), first={}, error={}, rounds=[],
                plans={name:f.meta for name,f in funcs.items()})
-    funcs["torch"] = torch_sdpa
+    if phase not in ("pilot","ablate") and (phase!="holdout" or g*tokens*s<=2**27):
+        funcs["torch"] = torch_sdpa
     names = list(funcs)
     rng.shuffle(names)
     for name in names:
@@ -139,7 +209,14 @@ def test(shape,seed,phase):
         assert out.shape == truth.shape and out.dtype == torch.float32
         assert rec["error"][name] < 1e-4, (name, rec["error"][name])
         del out
-    for _ in range(9 if phase=="screen" else 15):
+    if phase in ("holdout","ablate"):
+        # Every alternative using the same SME and Softmax kernels must also
+        # agree bitwise with the placement control on the very same input.
+        base = funcs["whole"]().clone()
+        for name in (names if phase=="ablate" else ("queued","early","cap","stream","s16")):
+            assert torch.equal(funcs[name](),base),name
+        rec["bitwise"] = True
+    for _ in range(9 if phase in ("screen","pilot") else 15):
         rng.shuffle(names)
         times = {}
         for name in names:
@@ -158,7 +235,7 @@ def test(shape,seed,phase):
 
 if __name__ == "__main__":
     phase,seed = sys.argv[1],int(sys.argv[2])
-    shapes = dict(screen=SCREEN,verify=VERIFY,flow=FLOW)[phase].copy()
+    shapes = dict(screen=SCREEN,verify=VERIFY,flow=FLOW,pilot=PILOT,holdout=HOLDOUT,ablate=ABLATE)[phase].copy()
     random.Random(seed).shuffle(shapes)
     result = dict(seed=seed,pid=os.getpid(),phase=phase,tests=[])
     with torch.inference_mode():

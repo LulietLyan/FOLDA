@@ -72,3 +72,58 @@ have a single tile and no opportunity for this overlap. Accelerate was faster
 there. On the four new planner validation shapes, flow versus half achieved
 1.002× geometric mean, with two wins. Static Python planning alone took
 31–450 ms on these four shapes. The planner remains experimental.
+
+## Moving the probability transpose
+
+The [placement pass](../../compiler/folda/placement.py) keeps the score tile at 128 rows.
+It represents the value product as a sequence of row strips. Each strip has the
+entire key dimension, so no row reduction is split. A symbolic walk checks slot
+lifetimes, joins and row coverage before invoking the [SME backend](../../compiler/folda/placement.h).
+The native bridge accepts trusted event tables only. Its output allocation
+includes the final partial group padded to 16 rows. The score product can
+temporarily use the corresponding dead output rows to pack the queries.
+
+The pilot compares fixed strips and moving the transpose onto the Softmax
+workers. The independent run uses eight other shapes and five processes. The
+selected stream policy chooses the largest 16-row multiple fitting 1 MiB for
+the aligned key width, capped by the remaining rows. It also issues the next
+Softmax before joining the previous job. Three serial dispatch queues preserve
+per-lane order across tiles. A lane retains its own scratch interval even as key
+widths change. Queue construction and destruction are timed.
+
+| Holdout control | Output product | Dispatch |
+|---|---|---|
+| whole | all rows at once | original join order |
+| queued | all rows at once | original order, serial queues |
+| early | all rows at once | submit before join |
+| cap | bounded strip | original join order |
+| stream | bounded strip | submit before join |
+| s16 | fixed 16 rows | original join order |
+
+The two original SME pipelines and both 128-row and 256-row Accelerate pipelines
+are retained. The PyTorch reference timing is skipped for the two logical
+score matrices larger than 2^27 elements. All shapes use a separate tiled FP64
+reference. The six placement methods also require bitwise agreement. The
+follow-up ablation compares staged packing, immediate use at distinct addresses,
+and immediate reuse of one address range with identical 16-row products and
+early submission.
+
+```bash
+for phase in pilot holdout ablate; do
+    bash benchmarks/gqa/remote.sh "output/$phase" "$phase" "$py"
+    python3 benchmarks/gqa/summarize.py "output/$phase"
+done
+python3 benchmarks/gqa/placement_plot.py output/holdout
+```
+
+On the eight-shape M4 holdout, stream versus whole had a geometric mean
+speedup of 1.136× with six wins. Against s16 the ratio was 1.010×. Against
+Accelerate at 128 rows it was 0.981×. The largest gain over whole occurred
+at 512 queries with 16384 keys and eight heads sharing one KV group. The
+single-token case favored Accelerate. These measurements describe synthetic
+CPU forwards with reusable plans. They do not establish a model-level gain.
+
+In the follow-up, holding immediate 16-row consumption fixed and changing
+only the scratch address lowered latency by 23.82% and 20.17% on the two
+16384-key shapes. The effect was below 0.5% for the 2048- and 4096-query
+examples. The measurements do not identify a particular cache or TLB effect.

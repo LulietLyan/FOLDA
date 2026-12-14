@@ -12,14 +12,37 @@ def summarize(root):
     expected = [127,331,659] if phase=="screen" else [211,463,907,1187,1367]
     if phase=="flow":
         expected = [223,431,761,1087,1423]
+    if phase=="pilot":
+        expected = [1613,1901,2099]
+    if phase=="holdout":
+        expected = [2621,2819,3011,3203,3529]
+    if phase=="ablate":
+        expected = [4021,4211,4421,4621,4861]
     assert sorted(r["seed"] for r in runs)==expected and len({r["pid"] for r in runs})==len(expected)
-    names = sorted(runs[0]["tests"][0]["error"])
+    names_by_shape = {tuple(t["shape"]): sorted(t["error"]) for t in runs[0]["tests"]}
     shapes = sorted(t["shape"] for t in runs[0]["tests"])
-    assert len(shapes)==dict(screen=5,verify=7,flow=6)[phase]
+    assert len(shapes)==len(names_by_shape)==dict(screen=5,verify=7,flow=6,pilot=5,holdout=8,ablate=5)[phase]
     for r in runs:
         assert phase==r["phase"] and sorted(t["shape"] for t in r["tests"])==shapes
         for t in r["tests"]:
-            assert len(t["rounds"])==(9 if phase=="screen" else 15)
+            names = names_by_shape[tuple(t["shape"])]
+            assert len(t["rounds"])==(9 if phase in ("screen","pilot") else 15)
+            if phase=="ablate":
+                assert t["bitwise"] and set(names)=={"whole","staged","distinct","recycle","stream"}
+                for n in names:
+                    assert t["plans"][n]["tiles"]==t["plans"]["whole"]["tiles"]
+                assert t["plans"]["staged"]["events"]==t["plans"]["distinct"]["events"]==t["plans"]["recycle"]["events"]
+            if phase=="holdout":
+                tokens,g,s,_,_ = t["shape"]
+                controls = {"half","pipe","acc_pipe","acc_half","whole","queued","early","cap","stream","s16"}
+                if tokens*g*s<=2**27:
+                    controls.add("torch")
+                assert set(names)==controls and t["bitwise"]
+                for m in ("cap","stream"):
+                    assert t["plans"][m]["pack_bytes"] <= 2**20
+                    assert t["plans"][m]["work_bytes"] <= t["plans"]["whole"]["work_bytes"]
+                for m in ("queued","early","cap","stream","s16","half"):
+                    assert t["plans"][m]["tiles"] == t["plans"]["whole"]["tiles"]
             assert sorted(t["error"])==names and all(sorted(rd)==names for rd in t["rounds"])
             if phase=="flow":
                 plans = t["plans"]
@@ -33,6 +56,7 @@ def summarize(root):
     for shape in shapes:
         tests = [next(t for t in r["tests"] if t["shape"]==shape)
                  for r in sorted(runs,key=lambda r:r["seed"])]
+        names = names_by_shape[tuple(shape)]
         times = {n:[median(rd[n] for rd in t["rounds"][3:])/1e6 for t in tests] for n in names}
         for n in names:
             errors = [t["error"][n] for t in tests]
@@ -50,7 +74,10 @@ def summarize(root):
                        workspace=p["work_bytes"] if p else None, score_bytes=p.get("score_bytes") if p else None,
                        blocks=len(p["tiles"]) if p else None, cells=p["cells"] if p else None,
                        useful=tests[0]["visible"])
-            for baseline in ("fixed","acc","sync3","joint_sync","half","pipe","flow_sync","joint"):
+            if phase in ("pilot","holdout","ablate"):
+                row["transpose_bytes"] = p.get("pack_bytes") if p else None
+                row["pv_calls"] = sum(op[0]==3 for op in p["events"]) if p else None
+            for baseline in ("staged","distinct","recycle","whole","s16","queued","early","cap","acc_pipe","acc_half","fixed","acc","sync3","joint_sync","half","pipe","flow_sync","joint"):
                 if baseline in times:
                     row["vs_"+baseline] = median(times[baseline])/row["ms"]
                     row["wins_"+baseline] = sum(x<y for x,y in zip(times[n],times[baseline]))
