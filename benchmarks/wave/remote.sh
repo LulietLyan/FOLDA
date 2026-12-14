@@ -4,7 +4,7 @@ base=$(cd "$(dirname "$0")" && pwd)
 out=$1
 phase=$2
 py=$3
-[[ "$py" =~ ^/[-a-zA-Z0-9_./]+$ && "$phase" =~ ^(screen|verify|revisit|address|period)$ ]]
+[[ "$py" =~ ^/[-a-zA-Z0-9_./]+$ && "$phase" =~ ^(screen|verify|revisit|address|period|pressure)$ ]]
 mkdir -p "$(dirname "$out")"
 mkdir "$out"
 mkdir -p "$out/src/folda"

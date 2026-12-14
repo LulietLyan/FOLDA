@@ -12,6 +12,7 @@ import torch
 import gqa
 from cases import SHAPES, ROUNDS, methods, BLOCKS, BUDGET
 from folda.wave import fit
+from folda.lifetime import color
 from folda.intervals import visible
 from folda.row_graph import projections, attention
 
@@ -131,15 +132,30 @@ def address_runs(q, k, v, spans, specs):
     s = len(k)
     shared = None
     for name in specs:
+        if name == "acc128":
+            continue
         start = now()
-        p, tiles, steps, original = attention(spans, s, *specs[name])
+        advance = range(2, (rows+127)//128, 4) if name in ("low", "recent", "ring") else ()
+        p, tiles, steps, original = attention(spans, s, *specs[name], advance=advance)
         desc = [list(vars(t).values()) for t in tiles]
         cap = max(t.area for t in tiles)
-        tmp = max((t.hi-t.lo)*16 for t in tiles)
+        tmp = 16*s if "low" in specs else max((t.hi-t.lo)*16 for t in tiles)
         size = 3*cap + tmp
-        assert p.extent//4 <= 3*cap
+        if name == "small":
+            # Use the very same backing allocation and transpose address.
+            size = runs["pair"].meta["arena_bytes"]//4
+        ranges = {i: p.ranges[i, 0, 0] for i in range(len(tiles))}
+        slots = color(ranges, recent=name == "recent")
+        if advance:
+            assert len(set(slots.values())) == 3
+        if name in ("first", "fixed_tmp"):
+            assert p.extent//4 <= 3*cap
         offsets, live = [], {}
         for (op, i, r, m), (raw, packed) in zip(steps, original):
+            if name in ("low", "recent", "pair", "small"):
+                raw = cap*slots[i]
+            if name == "ring":
+                raw = cap*(i % 3)
             if name in ("two", "gap", "three"):
                 raw = cap * (i % (3 if name == "three" else 2))
                 if name == "gap":
@@ -149,12 +165,13 @@ def address_runs(q, k, v, spans, specs):
                 band, local = divmod(i, 4)
                 raw = cap*((band + (0, 1, 0, 2)[local]) % 3)
             if name != "first" and op == 3:
-                packed = 3*cap
+                packed = size-tmp if name != "small" else 3*runs["pair"].meta["capacity"]
             if op != 3:
                 packed = raw
             offsets.append((raw, packed))
             t = tiles[i]
             if op == 0:
+                assert raw >= 0 and raw+t.area <= size
                 assert all(raw+t.area <= a or b <= raw for a, b in live.values())
                 live[i] = (raw, raw+t.area)
             assert live[i] == (raw, raw+t.area) and 0 <= raw <= size-t.area
@@ -165,7 +182,7 @@ def address_runs(q, k, v, spans, specs):
                 if r+m == t.rows:
                     del live[i]
         assert not live
-        meta = dict(steps=steps, offsets=offsets, tiles=desc, workers=3, block=128,
+        meta = dict(steps=steps, offsets=offsets, tiles=desc, workers=3, block=specs[name][0],
                     peak=p.peak, capacity=cap, arena_bytes=4*size)
         f = Run(lib.attention, (s, d, 3, len(steps), size), [spans, desc, steps, offsets],
                 [q, k, v], 2*s*d+size+3*s+rows, (rows+15)//16*16*d, start, meta,
@@ -181,6 +198,8 @@ def address_runs(q, k, v, spans, specs):
                           if op == 0)
         assert counts("three") == counts("uneven")
     assert len({f.args[-2:] for f in runs.values()}) == 1
+    if "acc128" in specs:
+        runs["acc128"] = attend(q, k, v, spans, "acc128", None)
     return runs
 
 
@@ -207,9 +226,9 @@ def test(shape, phase, seed):
         q, k, v = [torch.randn(r, d) for r in (t*g, s, s)]
         spans = visible(t, g, s, window)
         truth = gqa.reference(q, k, v, spans)
-        if phase in ("address", "period"):
+        if phase in ("address", "period", "pressure"):
             runs = address_runs(q, k, v, spans, specs)
-            control = "first" if phase == "address" else "three"
+            control = {"address": "first", "period": "three", "pressure": "pair"}[phase]
         else:
             runs = {a: attend(q, k, v, spans, a, opts) for a, opts in specs.items()}
             control = "old"
@@ -224,13 +243,13 @@ def test(shape, phase, seed):
         times = {}
         for name in names:
             f = runs[name]
-            if save and phase in ("address", "period"):
+            if save and phase in ("address", "period", "pressure") and isinstance(f, Run):
                 f.out.fill_(float("nan"))
                 f.buf.fill_(float("nan"))
             start = now()
             f()
             times[name] = now()-start
-            if save and phase in ("address", "period"):
+            if save and phase in ("address", "period", "pressure") and isinstance(f, Run):
                 assert f.out[-32:].isnan().all() and f.buf[-32:].isnan().all()
                 snapshots[name] = f.y.clone()
         return times
@@ -245,7 +264,7 @@ def test(shape, phase, seed):
             return f.out[:-1]
         base = snapshots[control] if snapshots else result(runs[control])
         for name, f in runs.items():
-            out = snapshots[name] if snapshots else result(f)
+            out = snapshots[name] if name in snapshots else result(f)
             assert out.dtype == torch.float32 and out.shape == truth.shape and out.isfinite().all()
             err = (out.double()-truth).abs().max().item()
             assert err < 1e-4, (name, err)
@@ -256,7 +275,7 @@ def test(shape, phase, seed):
     rec["first"] = timed(True)
     check()
     rec["rounds"] = [timed() for _ in range(sum(ROUNDS[phase]))]
-    if phase in ("address", "period"):
+    if phase in ("address", "period", "pressure"):
         timed(True)
     check()
     rec["bitwise"] = True

@@ -50,14 +50,26 @@ def lifetimes(events):
 
 def assign(events, reuse=True):
     """Reuse the lowest free slot, never releasing an operand inside its last op."""
+    return color(lifetimes(events), reuse=reuse)
+
+
+def color(ranges, *, reuse=True, recent=False):
+    """Assign equal-capacity slots to closed intervals.
+
+    Both priorities open a slot only if all are live. For reuse, this
+    attains the peak simultaneous count. Most recent release wins when
+    recent=True, with ties broken by slot number.
+    """
     busy, available, slots = [], [], {}
     count = 0
-    for v, (start,end) in lifetimes(events).items():
+    for v, (start,end) in sorted(ranges.items(), key=lambda kv: kv[1][0]):
+        if not 0 <= start <= end:
+            raise ValueError("invalid interval")
         while busy and busy[0][0] < start:
-            _,slot = heappop(busy)
-            heappush(available,slot)
+            last,slot = heappop(busy)
+            heappush(available,(-last if recent else 0, slot))
         if reuse and available:
-            slot = heappop(available)
+            _,slot = heappop(available)
         else:
             slot = count
             count += 1

@@ -27,11 +27,18 @@ ROUNDS["address"] = (3, 12)
 SEEDS["period"] = [9461, 9631, 9833, 10009, 10243]
 SHAPES["period"] = SHAPES["address"][:2]
 ROUNDS["period"] = (3, 12)
+SEEDS["pressure"] = [10427, 10631, 10847, 11057, 11257]
+SHAPES["pressure"] = [(448, 8, 16384, 64, 0), (640, 8, 16384, 64, 0),
+                      (768, 4, 12288, 128, 0), (1792, 4, 3072, 64, 768)]
+ROUNDS["pressure"] = (3, 12)
 BLOCKS = (128, 96, 64, 48, 32, 16)
 BUDGET = 8 << 20
 
 
 def methods(shape, phase):
+    if phase == "pressure":
+        return {name: (48 if name == "small" else 128, 16, 1)
+                for name in ("low", "recent", "ring", "pair", "small", "acc128")}
     if phase == "period":
         return {name: (128, 16, 1) for name in ("gap", "three", "uneven")}
     if phase == "address":

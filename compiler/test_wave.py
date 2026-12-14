@@ -90,3 +90,36 @@ class WaveTest(unittest.TestCase):
         self.assertEqual(fit(build, (16, 32, 64), 16*4096)[:2], (16, 0))
         with self.assertRaises(ValueError):
             fit(build, (16, 32), 1024)
+
+    def test_recent_release(self):
+        from folda.lifetime import color
+        for ends in product(*[range(i, 6) for i in range(5)]):
+            ranges = {i: (i, ends[i]) for i in reversed(range(5))}
+            peak = max(sum(i <= t <= end for i, end in enumerate(ends)) for t in range(6))
+            for recent in (False, True):
+                slots = color(ranges, recent=recent)
+                self.assertEqual(len(set(slots.values())), peak)
+                released = {}
+                for i, s in slots.items():
+                    free = [a for a, last in released.items() if last < i]
+                    if free:
+                        expected = min(free, key=lambda a: (-released[a] if recent else 0, a))
+                        self.assertEqual(s, expected)
+                    else:
+                        self.assertNotIn(s, released)
+                    released[s] = ends[i]
+
+    def test_early_scores(self):
+        from folda.lifetime import color
+        spans = visible(448, 8, 16384)
+        p, tiles, steps, _ = attention(spans, 16384, 128, 16, 1, advance=range(2, 28, 4))
+        ranges = {i: p.ranges[i, 0, 0] for i in range(len(tiles))}
+        self.assertEqual([i for op,i,_,_ in steps if op == 0], list(range(28)))
+        self.assertEqual([i for i in range(2,28) if ranges[i][0] <= ranges[i-2][1]],
+                         list(range(2,28,4)))
+        for recent in (False, True):
+            slots = color(ranges, recent=recent)
+            self.assertEqual(len(set(slots.values())), 3)
+            for i in range(2,28):
+                if recent:
+                    self.assertEqual(slots[i] == slots[i-2], i % 4 != 2)

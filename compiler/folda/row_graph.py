@@ -44,20 +44,25 @@ def projections(m, k, branches, block, vector=False, ahead=0, lags=(), reuse=Tru
     return plan, steps
 
 
-def attention(spans, keys, block, stripe, ahead, budget=None, compact=False):
+def attention(spans, keys, block, stripe, ahead, budget=None, compact=False, advance=()):
     """In-place asynchronous map. Each output call owns temporary packed rows."""
     if stripe <= 0 or stripe % 16 or ahead not in (0, 1):
         raise ValueError("unsupported stripe or queue depth")
     tiles = cover(spans, keys, block)
+    advance = set(advance)
+    if not advance.issubset(range(2, len(tiles))):
+        raise ValueError("invalid early score index")
+    # Give each tile two ranks. Moving a score to the previous odd rank
+    # makes it precede that map and the previous consumer, in score order.
     tasks = []
     for i, t in enumerate(tiles):
         score, prob = (i, 0, 0), (i, 1, 0)
-        tasks.append(Task(score, i, size=4*t.area))
-        tasks.append(Task(prob, i, (score,), 4*t.area, async_op=True, inplace=True))
+        tasks.append(Task(score, 2*i - int(i in advance), size=4*t.area))
+        tasks.append(Task(prob, 2*i+1, (score,), 4*t.area, async_op=True, inplace=True))
         for r in range(0, t.rows, stripe):
             padded = (min(stripe, t.rows-r)+15)//16*16
-            tasks.append(Task((i, 3, r), i, (prob,), 4*padded*(t.hi-t.lo)))
-    plan = schedule(tasks, ahead, budget=budget, compact=compact)
+            tasks.append(Task((i, 3, r), 2*i+1, (prob,), 4*padded*(t.hi-t.lo)))
+    plan = schedule(tasks, 2*ahead, budget=budget, compact=compact)
     _check_banks(plan, 1)
     steps, offsets = [], []
     for (i, op, r), wait in plan.steps:
