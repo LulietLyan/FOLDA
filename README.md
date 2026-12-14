@@ -25,6 +25,7 @@ PYTHONPATH=compiler python3 -B -m folda examples/mixed.json output/mixed
 | [compiler/arm_cpu](compiler/arm_cpu/) | SME 与 NEON 代码生成、布局和阶段切换 |
 | [examples](examples/) | 注意力、SwiGLU 和阶段切换示例 |
 | [benchmarks/kernelbench](benchmarks/kernelbench/README.md) | Apple M4 上的 Level 2 前向、覆盖率及数值校验 |
+| [benchmarks/gqa](benchmarks/gqa/README.md) | 可见区间分块、分数存储活跃期和异构流水 |
 | [benchmarks/linux](benchmarks/linux/README.md) | 跨 CPU 的 OpenBLAS 基线与投影归约实验 |
 
 ## 评测与边界
