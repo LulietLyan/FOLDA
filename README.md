@@ -29,8 +29,10 @@ PYTHONPATH=compiler python3 -B -m folda examples/mixed.json output/mixed
 
 ## 评测与边界
 
-Apple 的矩阵基线为 Accelerate。非 Apple 的 Linux Armv8 和 Armv9 目标统一选用 OpenBLAS，记录实际派发内核。计算图层面对照 TorchInductor。测量区分编译、静态权重准备、首次调用和稳态延迟。使用外部库和框架回退时单独标记。
+Apple 的矩阵基线为 Accelerate。非 Apple 的 Linux Armv8 和 Armv9 目标统一选用 OpenBLAS，记录实际派发内核。计算图层面对照 TorchInductor 和 TVM Relax，稀疏计算另设 Scorch 对照。测量区分编译、静态权重准备、首次调用和稳态延迟。使用外部库和框架回退时单独标记。
 
 SME 专用代码已在 Apple M4 验证。Linux 可移植归约实验已在 x86-64 验证，非 Apple Arm 真机数据待补充。不同平台的实现覆盖范围有所不同。当前仅处理受支持的推理图，静态参数改变后需要重新准备。
+
+[从多个消费者反推投影计算的实验](compiler/folda/demand.py)使用同一套系数传播规则处理稠密和稀疏权重。当前只在显式调用时启用。[对照与复算](benchmarks/linux/README.md#additional-compiler-comparisons)包含 100 题适用性筛查、数值失败与合成算例。
 
 [MIT 许可证](LICENSE) · [第三方代码归属](compiler/NOTICE.md) · [KernelBench 许可证](benchmarks/kernelbench/LICENSE.KernelBench)

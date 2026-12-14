@@ -81,3 +81,11 @@ python3 -B compiler/test_projection.py
 PYTHONPATH=compiler python3 -B -m folda examples/layout.json /tmp/arm-layout
 PYTHONPATH=compiler python3 -B -m folda examples/swiglu.json /tmp/arm-projections
 ```
+
+## 实验性多消费者变换
+
+在 `torch.inference_mode()` 下，对普通 CPU 推理模型执行 `gm = torch.fx.symbolic_trace(model.eval())`，再调用 [folda.demand.compile_demands(gm)](folda/demand.py)。若返回 None，保留原图。传入带有原生 dot 函数的已绑定库可使用向量内核。默认使用 PyTorch 双精度点积，便于语义测试。该入口和原有实验独立，权重或静态系数改变时需要重新编译。
+
+对每个特征求和或均值，从一行系数开始反向传播。乘静态向量时系数逐项相乘，加常数时累计偏置，同一值被多次使用时将系数相加。于是 R 个观测量对 N 个输出特征的依赖可表示为矩阵 A 和偏置 c。对于投影权重 W 和偏置 b，离线形成 AW 和 Ab+c。推理保留 R 个输出以及归约之后的原图。若有分支仍需完整输出，或在归约前遇到非线性、动态权重、未知操作，放弃整段变换。实现仅接受首个合格的 nn.Linear 子图。该代数关系在实数上成立，有限精度的误差必须通过工作负载校验。测试需另装 PyTorch。
+
+[实验协议和边界](../benchmarks/linux/README.md#additional-compiler-comparisons)

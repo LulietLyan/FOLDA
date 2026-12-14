@@ -25,10 +25,13 @@ for name,ni,np in (("original",3,3), ("converted",2,5), ("compress",2,4), ("dot"
     f=getattr(lib,name)
     f.argtypes=[ct.c_int]*ni+[ct.c_void_p]*np
     f.restype=None
-lib.openblas_get_config.restype=ct.c_char_p
-lib.openblas_get_corename.restype=ct.c_char_p
-blas=lib.openblas_get_config().decode()
-assert "0.3.34" in blas and "USE64BITINT" not in blas
+if sys.platform=="darwin":
+    blas="Accelerate"
+else:
+    lib.openblas_get_config.restype=ct.c_char_p
+    lib.openblas_get_corename.restype=ct.c_char_p
+    blas=lib.openblas_get_config().decode()
+    assert "0.3.34" in blas and "USE64BITINT" not in blas
 
 
 def compiled(code_id,code,signature):

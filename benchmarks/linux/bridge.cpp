@@ -1,4 +1,9 @@
+#ifdef __APPLE__
+#define ACCELERATE_NEW_LAPACK
+#include <Accelerate/Accelerate.h>
+#else
 #include <cblas.h>
+#endif
 #include "folda/contract.h"
 
 extern "C" void original(int m,int n,int k,float* x,float* w,float* y){
