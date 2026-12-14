@@ -7,7 +7,7 @@ py=$3
 mkdir "$out"
 mkdir -p "$out/src/folda"
 cp "$base"/*.cpp "$base"/*.sh "$base"/*.py "$out/src/"
-cp "$base"/../../compiler/folda/{placement.py,placement.h,intervals.py,intervals.h,attention.h,matrix.h} "$out/src/folda/"
+cp "$base"/../../compiler/folda/{lifetime.py,placement.py,placement.h,intervals.py,intervals.h,attention.h,matrix.h} "$out/src/folda/"
 dir=$(ssh -o ConnectTimeout=8 mac 'umask 077; mktemp -d "$HOME/GroupMeeting/gqa.XXXXXX"')
 echo "$dir" >"$out/remote.txt"
 tar -C "$out/src" -cf - . | ssh mac "cd '$dir' && tar -xf -"

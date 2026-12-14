@@ -1,5 +1,6 @@
 """Move layout conversion along an ordered chain of score, map and value tasks."""
 from .intervals import schedule
+from .lifetime import Event, assign
 
 
 def place(tiles, stripe=0, producer=False, early=False, byte_limit=0):
@@ -16,9 +17,6 @@ def place(tiles, stripe=0, producer=False, early=False, byte_limit=0):
         for j in range(len(actions)-1):
             if actions[j][0]=="join" and actions[j+1][0]=="softmax":
                 actions[j],actions[j+1] = actions[j+1],actions[j]
-    slots = []
-    for i in range(len(tiles)):
-        slots.append((i%3,(i-1)%3) if producer else (i%2,i%2))
     events = []
     for op,i,_ in actions:
         rows = tiles[i].rows
@@ -30,6 +28,27 @@ def place(tiles, stripe=0, producer=False, early=False, byte_limit=0):
                 raise ValueError("insufficient space for one 16-row panel")
         for first in range(0,rows,size):
             events.append((op,i,first,min(size,rows-first)))
+    # Producer conversion creates a distinct representation. In-place
+    # normalization holds its score buffer exclusively until completion.
+    stream = []
+    for op,i,_,_ in events:
+        raw = (i,"raw")
+        dst = (i,"packed") if producer else raw
+        token = str(i)
+        if op == "score":
+            stream.append(Event(creates=(raw,)))
+        elif op == "softmax":
+            stream.append(Event(reads=(raw,), creates=(dst,), submit=token) if producer
+                          else Event(updates=(raw,), submit=token))
+        elif op == "join":
+            stream.append(Event(wait=token))
+        else:
+            stream.append(Event(reads=(dst,)))
+    allocation = assign(stream)
+    slots = [(allocation[i,"raw"],allocation[i,"packed" if producer else "raw"])
+             for i in range(len(tiles))]
+    if max(allocation.values(),default=-1) >= (3 if producer else 2):
+        raise ValueError("backend slot budget exceeded")
     validate(tiles,events,slots)
     return events,slots
 
