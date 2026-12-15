@@ -2,6 +2,19 @@
 
 FOLDA 从算子描述生成 Arm CPU 代码。当前支持 FP32 SwiGLU、通用矩阵乘法、RMSNorm 加投影和单头因果注意力。目标是在保持数值语义的前提下缩短完整前馈层的执行时间。工作名中的 Lowering 指将高层算子逐步转换为具体的循环、访存和机器指令。
 
+## 代码入口
+
+| 输入与问题 | 实现 | 验证 |
+|---|---|---|
+| JSON 描述如何生成原生程序 | [入口](folda/__main__.py) · [Arm 后端](arm_cpu/backend.py) | [示例](../examples/) |
+| FX 图如何匹配和替换投影 | [消费者分析](folda/consumer.py) · [图替换](folda/torch_cpu.py) | [KernelBench](../benchmarks/kernelbench/README.md) |
+| 何时能消除或缩小中间投影 | [识别](folda/form_graph.py) · [候选与求解](folda/forms.py) | [跨平台实验](../benchmarks/forms/README.md) |
+| 计算坐标如何影响浮点误差 | [坐标变换](folda/conditioning.py) | [压力测试](../benchmarks/conditioning/README.md) |
+| 离散索引的哪些贡献可以预计算 | [图分析](folda/indexed_graph.py) · [表示](folda/indexed.py) | [编码器](../benchmarks/indexed/README.md) |
+| 已分块任务何时可执行、何时能复用存储 | [行图](folda/row_graph.py) · [调度](folda/wave.py) · [队列](folda/row_queue.h) | [协作等待](../benchmarks/wave/portable.md) |
+
+这些研究入口分别由对应驱动调用。JSON 入口不会自动运行所有实验变换。原版 llama.cpp 部署测量保留在[评测目录](../benchmarks/deployment/README.md)。
+
 ## 从消费者发现变换
 
 [公共评测 v2](../benchmarks/kernelbench/README.md)新增一个可选的 PyTorch FX 前端。FX 用节点和数据依赖记录模型执行中的操作。原有 JSON 入口继续独立可用。
