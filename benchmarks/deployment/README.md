@@ -2,7 +2,7 @@
 
 [KernelBench 算子协议](../kernelbench/README.md) · [实机结果与边界](../../results/README.md)
 
-研究问题分成两项。KernelBench 检验编译器能生成多少正确且更快的完整前向程序。llama.cpp 检验这些变换在语言模型的请求路径上有多少潜在价值。两项用不同的分母、计时边界和对照。当前部署侧先记录未经 FOLDA 改写的上游基线。
+研究问题分成两项。KernelBench 检验编译器能生成多少正确且更快的完整前向程序。llama.cpp 检验这些变换在语言模型的请求路径上有多少潜在价值。两项用不同的分母、计时边界和对照。本目录记录未经改写的上游基线。[后续接入实验](../pipeline/README.md)另行对照 FOLDA 的三种执行方案。
 
 ## 一、KernelBench
 

@@ -7,6 +7,7 @@
 | 目标 | 运行入口 | 输出 |
 |---|---|---|
 | 对固定任务集核对覆盖率、数值和完整前向延迟 | [KernelBench](kernelbench/README.md) · [Level 2 复测](deployment/kernelbench.sh) | 逐题主表、失败原因、独立原生对照 |
+| 比较真实 Qwen3-4B 请求与跨平台注意力 | [生命周期与流水调度](pipeline/README.md) | 上游、自动方案、旧协作流水和固定同步分块 |
 | 测量 Qwen3-4B 的上游部署性能 | [llama.cpp 构建与运行](deployment/README.md) | 输入与生成吞吐、请求延迟、分层耗时、词表分数误差 |
 
 ## 机制实验

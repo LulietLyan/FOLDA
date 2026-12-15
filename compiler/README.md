@@ -11,6 +11,7 @@ FOLDA 从算子描述生成 Arm CPU 代码。当前支持 FP32 SwiGLU、通用�
 | 何时能消除或缩小中间投影 | [识别](folda/form_graph.py) · [候选与求解](folda/forms.py) | [跨平台实验](../benchmarks/forms/README.md) |
 | 计算坐标如何影响浮点误差 | [坐标变换](folda/conditioning.py) | [压力测试](../benchmarks/conditioning/README.md) |
 | 离散索引的哪些贡献可以预计算 | [图分析](folda/indexed_graph.py) · [表示](folda/indexed.py) | [编码器](../benchmarks/indexed/README.md) |
+| 怎样联合选择分块、执行重叠和地址 | [区间动态规划](folda/pipeline.py) · [穷举核对](test_pipeline.py) | [Qwen3-4B 实机接入](../benchmarks/pipeline/README.md) |
 | 已分块任务何时可执行、何时能复用存储 | [行图](folda/row_graph.py) · [调度](folda/wave.py) · [队列](folda/row_queue.h) | [协作等待](../benchmarks/wave/portable.md) |
 
 这些研究入口分别由对应驱动调用。JSON 入口不会自动运行所有实验变换。原版 llama.cpp 部署测量保留在[评测目录](../benchmarks/deployment/README.md)。

@@ -25,6 +25,12 @@ python3 -B results/verify.py
 - 只有 `validated_ratio` 可用于合格加速统计。`ratio` 和[分组表](deployment/level2-groups.csv)的 `gmean_timed` 包括超差路径，留作诊断。回退项保持空白。`prior_*` 为上轮对照。`v1` 标记早期选取的 24 题。
 - [四个失败案例](deployment/level2-failures.csv)的 `reason` 区分单精度、双精度或两者超差。[全原生对照](deployment/native-controls.csv)的 `ratio` 以 PyTorch 为基线，`vs_accelerate` 才是同后处理下的 Accelerate 耗时除以 SME 耗时。
 
+## 联合调度与模型接入
+
+[适用范围、完整数据与负面结果](../benchmarks/pipeline/README.md) · [调度方案](pipeline/plans.csv) · [算子对照](pipeline/operators.csv) · [服务请求](pipeline/requests.csv) · [整模型汇总](pipeline/model.csv)
+
+运行 `python3 -B benchmarks/pipeline/report.py results/pipeline` 可从公开计时复算此批表格。`operators.csv` 的 `vs_joint` 表示该行方法的耗时除以联合方案耗时。`requests.csv` 中编号 0 是预热，`http_clean` 表示完整第二轮隔离复验。旧版上游数据保留如下，两批不交叉计算加速。
+
 ## llama.cpp 与 Qwen3-4B
 
 [计时协议与版本](../benchmarks/deployment/README.md) · [绘图程序](../benchmarks/deployment/figure.py) · [公开字段导出](../benchmarks/deployment/export.py)

@@ -1,0 +1,63 @@
+"""Generate frozen schedules and wire the opt-in experiment into a fresh source copy."""
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import sys
+
+
+def table(name, kind, data):
+    return f"static const {kind} {name}[]={{" + ",".join(
+        "{" + ",".join(map(str, row)) + "}" for row in data) + "};\n"
+
+
+def emit(source):
+    code = ""
+    match = ""
+    for test in json.loads(source.read_text())["tests"]:
+        if len(test["shape"]) != 5:
+            continue
+        n = test["shape"][0]
+        for mode in ("joint","wave","sync128"):
+            p = test["plans"][mode]
+            name = f"{mode}_{n}"
+            code += table("steps_"+name, "Event", p["steps"])
+            code += table("tiles_"+name, "Tile", p["tiles"])
+            flag = "false" if mode=="sync128" else "true"
+            code += (f"static Schedule {name}={{{n},{p['extent']},{len(p['steps'])},"
+                     f"steps_{name},tiles_{name},{flag}}};\n")
+            match += f'if (n=={n} && !std::strcmp(mode,"{mode}")) return &{name};\n'
+    return code + "static Schedule *select_schedule(const char *mode,int n) {\n" + match + "return nullptr;\n}\n"
+
+
+def install(folder, project, data):
+    src = folder / "src"
+    graph = src / "llama-graph.cpp"
+    original = graph.read_bytes()
+    if hashlib.sha256(original).hexdigest() != "be7e242da2b32e509edf30254a60beb4c3efc98647cd5f1b3d37f9b83b1aa2a7":
+        raise ValueError("requires unmodified llama.cpp 0da2b84")
+    signature = "ggml_tensor * folda_prefill(ggml_context *, ggml_tensor *, ggml_tensor *, ggml_tensor *, ggml_tensor *, float);"
+    target = "ggml_tensor * kqv = ggml_mul_mat_ext(ctx0, v, kq, v_scale, nullptr);"
+    replacement = """ggml_tensor * kqv = nullptr;
+        if (model.arch == LLM_ARCH_QWEN3 && !bias && !sinks && !v_mla && !k_scale && !v_scale &&
+            !hparams.attn_soft_cap && hparams.f_max_alibi_bias == 0.0f) {
+            kqv = folda_prefill(ctx0,q,k,v,kq_mask,kq_scale);
+        }
+        if (!kqv) kqv = ggml_mul_mat_ext(ctx0, v, kq, v_scale, nullptr);"""
+    text = original.decode()
+    if text.count(target)!=1:
+        raise ValueError("unexpected graph source")
+    (src/"schedules.inc").write_text(emit(data))
+    for f in ("benchmarks/pipeline/ggml.cpp","benchmarks/wave/portable.cpp","compiler/folda/row_queue.h"):
+        dest = src / ("folda/row_queue.h" if f.endswith(".h") else Path(f).name)
+        dest.parent.mkdir(exist_ok=True)
+        shutil.copyfile(project/f, dest)
+    graph.write_text(text.replace('#include "llama-graph.h"', '#include "llama-graph.h"\n'+signature).replace(target,replacement))
+    with (src/"CMakeLists.txt").open("a") as out:
+        out.write('\ntarget_sources(llama PRIVATE ggml.cpp)\n')
+        out.write('set_source_files_properties(ggml.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-math-errno")\n')
+        out.write('target_link_libraries(llama PRIVATE "-framework Accelerate")\n')
+
+
+if __name__=="__main__":
+    install(Path(sys.argv[1]),Path(__file__).resolve().parents[2],Path(sys.argv[2]))

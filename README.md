@@ -9,7 +9,7 @@ FOLDA 是面向 Arm CPU 的融合算子研究编译器。它研究的核心问�
 | 评测 | 目前可以确认的结果 |
 |---|---|
 | KernelBench Level 2，Apple M4 | 全部 100 题完成 CPU 前向。37 题部分生成，33 题通过双参考校验，31 题的耗时中位数低于 PyTorch。 |
-| llama.cpp，Qwen3-4B，Apple M4 | 四线程处理 512 个输入词元时为 **162.01 词元/秒**，已有 512 个词元缓存时生成为 **4.42 词元/秒**。这是上游部署基线，尚未接入 FOLDA。 |
+| llama.cpp，Qwen3-4B，Apple M4 | 实验路径已接入全部 36 层的输入处理。512 词元输入、生成 16 词元时，上游完整请求为 **7.031 s**，联合调度为 **5.959 s**，同后端固定同步分块为 **5.896 s**。 |
 | 合成融合图，Apple M4 与 Linux Arm | 归一化投影的自动方案相对同一矩阵库执行的原图分别加速 **5.12×** 和 **6.40×**。窄投影在两机上都略慢。两平台使用不同形状。 |
 
 ## 快速开始
@@ -18,6 +18,7 @@ FOLDA 是面向 Arm CPU 的融合算子研究编译器。它研究的核心问�
 
 ```bash
 python3 -B results/verify.py
+python3 -B benchmarks/pipeline/report.py results/pipeline
 python3 -B -m unittest discover -s compiler -p 'test_*.py'
 python3 -B -m unittest discover -s benchmarks/deployment -p 'test_*.py'
 PYTHONPATH=compiler python3 -B -m folda examples/attention.json output/attention
@@ -40,6 +41,9 @@ PyTorch FX 计算图 ─┬─► 投影、逐元素链和归约 ─► 局部�
 
 JSON 算子描述 ───────► 分块、布局、矩阵寄存器与写回计划 ───────► C++ / Arm 指令
                        arm_cpu/driver → lowering → projection
+
+有序行区间 ─────────► 联合选择分块、重叠边界和临时地址 ──────► Qwen3-4B 预填充实验
+                       pipeline / ggml                          单序列、固定形状
 
 分块任务图 ─────────► 读写依赖、等待、临时区生命周期与地址 ──► 矩阵与向量任务协作
                        row_graph / wave                         独立调度实验
@@ -77,7 +81,28 @@ FX 是 PyTorch 记录操作及其依赖关系的图表示。上图列出已有�
 
 ## llama.cpp
 
-**当前测量原版 [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/0da2b846c5ab3a009f8ee022e065c95a3c4f4ac4) 上的 [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B/tree/1cfa9a7208912126459214e8b04321603b3df60c)**，用于确定模型优化应优先关注的阶段。设备为 Apple M4 Mac mini，24 GiB 统一内存，macOS 26.4。仅用 CPU 和 Accelerate，关闭 Metal、GPU 卸载及 Flash Attention。将全部 398 个 BF16 权重张量精确展开为 FP32，逐元素核验。键值缓存也使用 FP32。参数约 16.09 GB，基准进程峰值常驻内存为 16.41–16.68 GB。
+### 接入 FOLDA 的真实请求
+
+在 Apple M4 上对 Qwen3-4B 的分组查询注意力按键值组分块。输入处理的 36 层均执行 FOLDA 自定义节点，逐词解码沿用上游。四种服务配置按正反顺序各运行一次。每种输入长度使用四个配对请求，生成 16 个词元，不复用提示缓存。下表为客户端中位数，单位为秒。
+
+| 输入长度 | 指标 | 原版 | 联合调度 | 旧协作流水 | 固定同步分块 |
+|---:|---|---:|---:|---:|---:|
+| 128 | 首词 | 0.967 | 0.835 | 0.836 | **0.823** |
+| 128 | 完整请求 | 4.333 | 4.192 | 4.203 | **4.188** |
+| 512 | 首词 | 3.626 | 2.553 | 2.558 | **2.490** |
+| 512 | 完整请求 | 7.031 | 5.959 | 5.963 | **5.896** |
+
+512 词元时联合方案相对上游的首词延迟降低 **29.59%**，完整请求降低 **15.25%**。服务端输入吞吐从 141.21 提高到 200.57 词元/秒，首词之后仍约 4.4 词元/秒。峰值常驻内存从 16.563 增至 16.573 GB。三种接入方案在四个检查点均通过双参考和上游分数核验。固定同步分块最快，说明当前结果支持改变注意力执行形式，尚不能把收益归因于联合调度。
+
+深超 Linux Arm 与 M4 也重放了相同的真实首层注意力输入，比较同一工作区预算内的候选。长度 512 的单组注意力上，两档预算、两台机器共 20 次进程内比较，旧协作流水都快于联合方案。深超尚未运行 Qwen3-4B 整模型。
+
+[联合调度推导与反例](benchmarks/pipeline/README.md) · [完整请求与吞吐](results/pipeline/model.csv) · [逐进程算子对照](results/pipeline/operators.csv) · [深超硬件计数器](results/pipeline/counters.csv) · [数值校验](results/pipeline/checks.csv)
+
+### 早期独立上游基线
+
+以下数据来自另一批次，仅作基线和分段分析。新实验的配对加速比以上表同批次原版服务为准。
+
+**测量原版 [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/0da2b846c5ab3a009f8ee022e065c95a3c4f4ac4) 上的 [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B/tree/1cfa9a7208912126459214e8b04321603b3df60c)**，用于确定模型优化应优先关注的阶段。设备为 Apple M4 Mac mini，24 GiB 统一内存，macOS 26.4。仅用 CPU 和 Accelerate，关闭 Metal、GPU 卸载及 Flash Attention。将全部 398 个 BF16 权重张量精确展开为 FP32，逐元素核验。键值缓存也使用 FP32。参数约 16.09 GB，基准进程峰值常驻内存为 16.41–16.68 GB。
 
 | llama-bench 阶段 | 输入或已有缓存长度 | 1 线程，词元/秒 | 4 线程，词元/秒 |
 |---|---:|---:|---:|
