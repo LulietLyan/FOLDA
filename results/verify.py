@@ -105,6 +105,44 @@ def qwen(work):
               f"checkpoint failed: {r['n']}/{r['step']}")
 
 
+def scale():
+    """Public structural evidence only. Recomputing minors requires the pinned weights."""
+    folder = ROOT / "demand_space"
+    manifest = json.loads((folder/"qwen8.json").read_text())
+    def digest(s):
+        return len(s)==64 and set(s)<=set("abcdef0123456789")
+    check(manifest["files"].keys()==manifest["sizes"].keys() and
+          all(digest(s) for s in manifest["files"].values()) and digest(manifest["gguf_sha256"]), "8B pins")
+    check(sum(k.endswith(".safetensors") for k in manifest["files"])==5, "8B shard count")
+    shapes = {"attn_k+attn_v":2048,"attn_q":4096,"ffn_gate":12288,"ffn_up":12288}
+    minors = table(folder/"weights8.csv")
+    check([(int(r["layer"]),r["rows"]) for r in minors]==
+          [(i,k) for i in (0,17,35) for k in shapes], "8B minor coverage")
+    for r in minors:
+        rows = shapes[r["rows"]]
+        check((int(r["outputs"]),r["inputs"],int(r["minor"]),r["prime"])==
+              (rows,"4096",min(rows,4096),"65521"), "8B rank")
+        check(digest(r["minor_sha256"]) and digest(r["inverse_sha256"]), "8B evidence")
+    attention = table(folder/"attention8.csv")
+    check([int(r["tokens"]) for r in attention]==[128,512],"8B attention samples")
+    for r in attention:
+        n = int(r["tokens"])
+        check([int(r[k]) for k in ("group","width","prime","coordinates","distinct_sums","last_rank")]==
+              [0,128,65521,6,n*(n-1)//2,min(n-1,128)], "8B key differences")
+        check(r["first_full_prefix"]==("129" if n>=129 else "") and
+              digest(r["k_sha256"]) and digest(r["v_sha256"]), "8B full prefix")
+
+
+def check_service_inputs():
+    def prompts(path):
+        return {(r["length"],r["mode"],r["request"]):r["prompt_sha256"]
+                for r in table(path/"stage-requests.csv")}
+    path = ROOT/"pipeline"
+    original = prompts(path)
+    check(len(original)==30 and original==prompts(path/"qwen8"), "different 4B/8B prompt IDs")
+    check(len(set(original.values()))==10,"expected ten distinct prompts")
+
+
 def forms(platform):
     folder = ROOT / "forms"
     detail = table(folder / f"{platform}-detail.csv")
@@ -132,12 +170,17 @@ def forms(platform):
 
 
 if __name__ == "__main__":
+    scale()
     for platform in ("M4", "Linux"):
         forms(platform)
     subprocess.run([sys.executable, "-B", str(BENCH/"paper"/"report.py"),
                     str(ROOT.parent/"paper"/"data")], check=True)
     subprocess.run([sys.executable, "-B", str(BENCH/"pipeline"/"report.py"),
                     str(ROOT/"pipeline")], check=True)
+    for script in ("paper/supplement.py","pipeline/stage_report.py"):
+        subprocess.run([sys.executable, "-B", str(BENCH/script)], check=True)
+    subprocess.run([sys.executable, "-B", str(BENCH/"pipeline"/"stage_report.py"), "--8b"], check=True)
+    check_service_inputs()
     for folder in ("demand_space/m4", "demand_space/arm"):
         subprocess.run([sys.executable, "-B", str(BENCH/"demand_space"/"report.py"),
                         str(ROOT/folder)], check=True)

@@ -19,13 +19,11 @@ class ReadoutTuner:
 
     def select(self, search: ReadoutSearch, x):
         search.module._check_input(x)
-        key = (*x.shape,search.count,search.space.width,torch.get_num_threads())
+        width = search.count if search.space is None else search.space.width
         options = tuple(search.options(search.full))
+        key = (*x.shape,search.count,width,torch.get_num_threads(),options)
         if key in self._modes:
-            mode = self._modes[key]
-            if mode not in options:
-                raise ValueError("cached mode cannot implement this group")
-            return mode, {}
+            return self._modes[key], {}
         programs = {kind:search.build(((search.full,kind),)) for kind in options}
         samples = {kind:[] for kind in options}
         rng = Random(19763)

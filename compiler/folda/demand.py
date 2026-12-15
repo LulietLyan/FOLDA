@@ -7,6 +7,7 @@ the entire rewrite. The graph downstream of the reductions remains intact.
 import copy
 import math
 import operator
+from time import perf_counter_ns
 
 import torch
 from torch import fx, nn
@@ -145,13 +146,16 @@ class Statistics(nn.Module):
         return tuple(out)
 
 
-def compile_demands(gm, native=None):
+def compile_demands(gm, native=None, *, timings=None, certify_masks=False):
     """Return a new graph for one eligible linear producer, or None on rejection."""
+    start = perf_counter_ns() if timings is not None else None
     if torch.is_grad_enabled() or gm.training:
         raise ValueError("use inference mode with frozen weights")
     if hasattr(gm, "folda_statistics") or any(
             m._forward_pre_hooks or m._forward_hooks for m in gm.modules()):
         return None
+    if certify_masks:
+        from .demand_space import factor
     for node in gm.graph.nodes:
         if (node.op != "call_module" or len(node.args) != 1 or node.kwargs
                 or getattr(node.args[0], "op", None) != "placeholder"):
@@ -169,13 +173,24 @@ def compile_demands(gm, native=None):
         if plan is None:
             continue
         edges, ends = plan
-        packed = prepare(layer, *propagate(node, w.size(0), edges, ends))
+        coeff, offset = propagate(node, w.size(0), edges, ends)
+        if timings is not None:
+            prepared = perf_counter_ns()
+        packed = prepare(layer, coeff, offset)
         if not torch.isfinite(packed).all():
             continue
+        if timings is not None:
+            rewritten = perf_counter_ns()
         graph = copy.deepcopy(gm.graph)
         names = {z.name: z for z in graph.nodes}
         root = names[node.name]
         module = Statistics(packed, tuple(z.kwargs.get("keepdim", False) for z in ends), native)
+        if certify_masks:
+            # This certificate applies to the stored masks before contraction.
+            # R A[J] W = A W over the reals. Rounded packed rows may disagree.
+            if not torch.isfinite(coeff).all():
+                continue
+            module.mask_space = factor(coeff.tolist())
         with graph.inserting_before(root):
             result = graph.call_module("folda_statistics", (root.args[0],))
             for j, end in enumerate(ends):
@@ -192,5 +207,9 @@ def compile_demands(gm, native=None):
         holder = copy.copy(gm)
         holder._modules = gm._modules.copy()
         holder.add_module("folda_statistics", module)
-        return fx.GraphModule(holder, graph).eval()
+        result = fx.GraphModule(holder, graph).eval()
+        if timings is not None:
+            timings.update(analysis=prepared-start, weights=rewritten-prepared,
+                           rewrite=perf_counter_ns()-rewritten)
+        return result
     return None

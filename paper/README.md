@@ -1,5 +1,7 @@
 # FOLDA 论文材料
 
+[阶段总结](stage.md) · [补充实验复现](../benchmarks/paper/README.md) · [文献核对](sources.md)
+
 [数学定义与证明](theory.md) · [相关工作对照](related.md) · [跨设备选择](transfer.md) · [补充对照](../results/README.md)
 
 [一页版 PDF](evaluation.pdf) · [消融图 PDF](ablation.pdf) · [复算](../benchmarks/paper/report.py) · [测量协议](../benchmarks/paper/protocol.py)

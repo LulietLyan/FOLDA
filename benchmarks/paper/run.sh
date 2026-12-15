@@ -20,7 +20,7 @@ clang++ -O3 -std=c++20 -mcpu=apple-m4 -mllvm -prefetch-distance=0 -Icompiler \
     -S benchmarks/paper/bridge.cpp -o bridge.s
 clang++ -mcpu=apple-m4 -dynamiclib bridge.s -framework Accelerate -o bridge.dylib
 otool -L bridge.dylib
-for suite in readouts gqa; do
+for suite in ${SUITES:-readouts gqa}; do
     threads=1
     if [[ $suite == gqa ]]; then threads=4; fi
     export VECLIB_MAXIMUM_THREADS=$threads OMP_NUM_THREADS=$threads

@@ -56,7 +56,14 @@ def install(folder, project, data):
     with (src/"CMakeLists.txt").open("a") as out:
         out.write('\ntarget_sources(llama PRIVATE ggml.cpp)\n')
         out.write('set_source_files_properties(ggml.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-math-errno")\n')
-        out.write('target_link_libraries(llama PRIVATE "-framework Accelerate")\n')
+        out.write('''if(APPLE)
+    target_link_libraries(llama PRIVATE "-framework Accelerate")
+else()
+    target_include_directories(llama PRIVATE "${BLAS_INCLUDE_DIRS}")
+    target_link_libraries(llama PRIVATE "${FOLDA_PRIVATE_BLAS}")
+    target_link_options(llama PRIVATE "-Wl,--exclude-libs,libopenblas.a")
+endif()
+''')
 
 
 if __name__=="__main__":

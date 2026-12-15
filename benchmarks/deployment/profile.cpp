@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -69,7 +70,8 @@ int main(int argc,char **argv) {
     llama_backend_init();
     auto params=llama_model_default_params();
     params.n_gpu_layers=0;
-    auto *model=llama_model_load_from_file("qwen3-4b-f32.gguf",params);
+    const char *path=std::getenv("FOLDA_MODEL");
+    auto *model=llama_model_load_from_file(path ? path : "qwen3-4b-f32.gguf",params);
     require(model && llama_model_n_layer(model)==36,"model");
     int vocab=llama_vocab_n_tokens(llama_model_get_vocab(model));
     require(vocab==151936,"unexpected vocabulary");

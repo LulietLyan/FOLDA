@@ -4,12 +4,16 @@ umask 077
 ulimit -c 0
 exec > job.log 2>&1
 date
-mkdir transfer
+study=${STUDY:-transfer}
+[[ "$study" == transfer || "$study" == standalone || "$study" == projection ]]
+mkdir "$study"
 uname -smr
 export VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 if [[ $(uname) == Darwin ]]; then
     sw_vers
-    sysctl hw.model hw.memsize machdep.cpu.brand_string
+    sysctl hw.model hw.memsize machdep.cpu.brand_string hw.perflevel0.l1dcachesize hw.perflevel0.l2cachesize hw.optional.arm.FEAT_SME2
+    clang++ --version
+    sysctl vm.swapusage
     py=${PYTHON:-python3}
 else
     for i in {1..90}; do test -s cpus && break; sleep 1; done
@@ -19,6 +23,10 @@ else
     taskset -pc "$cpu" $$
     lscpu
     source ./toolchain.sh
+    "$CXX" --version
+    cat /sys/devices/system/cpu/cpu"$cpu"/cpufreq/scaling_governor || true
+    grep -E 'MemTotal|MemAvailable' /proc/meminfo
+    readlink -f ../blas/lib/libopenblas.so
     py="$suite/baseline-python/bin/python"
     (cd .. && sha256sum -c lib.sha256)
     lib=$(realpath ../matmul.so)
@@ -33,12 +41,33 @@ PY
 fi
 set -u
 "$py" -V
-if [[ $(uname) == Darwin ]]; then
+if [[ "$study" != transfer ]]; then
+    if [[ $(uname) == Darwin ]]; then
+        otool -L "$("$py" -c 'import torch,os; print(os.path.dirname(torch.__file__))')/lib/libtorch_cpu.dylib" | grep Accelerate
+    else
+        export LD_PRELOAD="$lib"
+    fi
+    "$py" -B - <<'PY'
+from time import perf_counter_ns
+import torch
+torch.set_num_threads(1)
+x = torch.ones(2**25)
+y = x.clone()
+for i in range(8):
+    t = perf_counter_ns()
+    y.copy_(x)
+    print("copy_ns", perf_counter_ns()-t)
+PY
+    for seed in 19417 19447 19469 19489 19501; do
+        "$py" -Bu benchmarks/paper/standalone.py "$seed" "$study"
+    done
+    unset LD_PRELOAD
+elif [[ $(uname) == Darwin ]]; then
     "$py" -Bu benchmarks/paper/transfer.py
 else
     LD_PRELOAD="$lib" "$py" -Bu benchmarks/paper/transfer.py
 fi
-shasum -a 256 compiler/folda/*.py benchmarks/paper/{measure,protocol,transfer,transfer_cases}.py \
-    benchmarks/paper/transfer.sh transfer/*.json > transfer.sha256
+shasum -a 256 compiler/folda/*.py benchmarks/paper/{measure,protocol,transfer,transfer_cases,standalone}.py \
+    benchmarks/paper/transfer.sh "$study"/*.json > "$study".sha256
 date
 echo done

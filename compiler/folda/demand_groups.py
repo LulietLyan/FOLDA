@@ -6,8 +6,12 @@ from .demand_space import factor, partition
 
 
 class ReadoutSearch:
-    """Find exact dependencies of *stored* linear rows, not their bias terms."""
-    def __init__(self, module, *, vector_plans=False):
+    """Use either stored contracted rows or the pre-contraction mask evidence.
+
+    Mask width is only an upper bound for the ideal product. Never use that
+    evidence as a certificate of exact dependence of rounded packed rows.
+    """
+    def __init__(self, module, *, vector_plans=False, share=True, proof='product'):
         if type(module) is not Statistics or module.training:
             raise ValueError("requires a frozen Statistics module")
         self.module = module
@@ -16,7 +20,17 @@ class ReadoutSearch:
         self.count, columns = packed.shape
         self.width = columns-1
         self.full = tuple(range(self.count))
-        self.space = factor(packed[:,:-1].tolist())
+        if not share:
+            # Standalone Independent deployment needs neither elimination nor
+            # the decoder. Retain the identical partitioner and execution code.
+            self.space = None
+            return
+        if proof == "product":
+            self.space = factor(packed[:,:-1].tolist())
+        elif proof == "masks" and hasattr(module, "mask_space"):
+            self.space = module.mask_space
+        else:
+            raise ValueError("unknown or unavailable readout certificate")
         # Factoring a subset of these short rows is exact because the global
         # selected basis is linearly independent.
         self.subspace = lru_cache(None)(lambda ids: factor(
@@ -28,7 +42,7 @@ class ReadoutSearch:
 
     def options(self, ids):
         yield "direct"
-        rank = self.subspace(ids).width
+        rank = len(ids) if self.space is None else self.subspace(ids).width
         if rank < len(ids):
             yield "basis"
         if self.vector_plans and len(ids) > 1:

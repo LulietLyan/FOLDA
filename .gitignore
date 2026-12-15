@@ -20,6 +20,10 @@ __pycache__/
 /references
 /proposals
 /experiments/
+/paper/draft/
+/paper/*Overleaf*.zip
+*.gguf
+*.safetensors
 /.vscode/
 /.idea/
 *.so

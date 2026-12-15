@@ -15,8 +15,8 @@ raw = Path("raw")
 now = time.perf_counter_ns
 
 
-def load(row, seed):
-    path = Path("tasks") / row["file"]
+def load(row, seed, tasks=Path("tasks")):
+    path = tasks / row["file"]
     assert hashlib.sha256(path.read_bytes()).hexdigest() == row["sha256"]
     spec = importlib.util.spec_from_file_location("task", path)
     mod = importlib.util.module_from_spec(spec)

@@ -135,6 +135,53 @@ class ReadoutTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             gm(x)
 
+    def test_separate_evidence(self):
+        from folda.demand import compile_demands
+        from folda.demand_groups import ReadoutSearch
+
+        class Graph(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.fc = torch.nn.Linear(3,4,bias=False)
+                self.fc.weight.copy_(torch.eye(4,3))
+                self.register_buffer("a", torch.tensor([1.,0.,0.,0.]))
+                self.register_buffer("b", torch.tensor([0.,1.,0.,0.]))
+                self.register_buffer("c", torch.tensor([1.,1.,0.,1.]))
+
+            def forward(self, x):
+                h = self.fc(x)
+                return (torch.sum(h*self.a,dim=-1), torch.sum(h*self.b,dim=-1),
+                        torch.sum(h*self.c,dim=-1))
+
+        with torch.inference_mode():
+            g = torch.fx.symbolic_trace(Graph().eval())
+            stats = {}
+            lowered = compile_demands(g,timings=stats,certify_masks=True)
+            self.assertEqual(set(stats), {"analysis","weights","rewrite"})
+            m = lowered.folda_statistics
+            self.assertEqual(ReadoutSearch(m,proof="masks").space.width,3)
+            self.assertEqual(ReadoutSearch(m).space.width,2)
+            solo = ReadoutSearch(m,vector_plans=True,share=False)
+            self.assertIsNone(solo.space)
+            self.assertEqual(list(solo.options(solo.full)),["direct","vectors"])
+            with self.assertRaises(ValueError):
+                solo.build(((solo.full,"basis"),))
+            with self.assertRaises(ValueError):
+                ReadoutSearch(compile_demands(g).folda_statistics, proof="masks")
+            x = torch.eye(3)
+            from folda.readout_tuning import ReadoutTuner
+            tuned = ReadoutTuner().build(solo,x)
+            torch.testing.assert_close(tuned(x),g(x),atol=0,rtol=0)
+            for plan in solo.schedules():
+                lowered.folda_statistics = solo.build(plan)
+                torch.testing.assert_close(lowered(x),g(x),atol=0,rtol=0)
+            g.c[3] = 0
+            mod = compile_demands(g,certify_masks=True).folda_statistics
+            mask = ReadoutSearch(mod,proof="masks")
+            self.assertEqual(mask.space.width,2)
+            lowered.folda_statistics = mask.build(((mask.full,"basis"),))
+            torch.testing.assert_close(lowered(x),g(x),atol=0,rtol=0)
+
     def test_constant(self):
         from folda.demand import Statistics
         from folda.demand_groups import ReadoutSearch

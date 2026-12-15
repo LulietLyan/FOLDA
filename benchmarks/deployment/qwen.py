@@ -1,4 +1,4 @@
-"""Parallel resumable fetch of official Qwen3-4B shards with pinned SHA256 and git blob checks."""
+"""Parallel resumable fetch of official Qwen3 shards with pinned SHA256 and git blob checks."""
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor,as_completed
 import hashlib
@@ -54,12 +54,10 @@ def digest(path,meta):
     return sha.hexdigest()
 
 
-def main():
-    manifest=json.loads(Path(sys.argv[1]).read_text(encoding="utf8"))
-    assert manifest["sha"]==PIN
-    folder=Path(sys.argv[2])
+def fetch(manifest, folder, hosts):
+    if manifest["sha"]!=PIN:
+        raise ValueError("unexpected revision")
     folder.mkdir(parents=True,exist_ok=True)
-    hosts=sys.argv[3].split(",")
     files=[m for m in manifest["siblings"] if m["rfilename"].endswith((".json",".safetensors","merges.txt"))]
     assert all(Path(m["rfilename"]).name==m["rfilename"] for m in files)
     tasks=[]
@@ -92,4 +90,4 @@ def main():
 
 
 if __name__=="__main__":
-    main()
+    fetch(json.loads(Path(sys.argv[1]).read_text(encoding="utf8")), Path(sys.argv[2]), sys.argv[3].split(","))

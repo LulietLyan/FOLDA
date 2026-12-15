@@ -1,11 +1,13 @@
-// Opt-in CPU experiment for Qwen3-4B, single-sequence causal prefills only.
+// Opt-in CPU experiment for Qwen3, single-sequence causal prefills only.
 #include "ggml.h"
 #include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <vector>
+#ifdef __APPLE__
 #define FOLDA_VDSP
+#endif
 #include "portable.cpp"
 
 namespace {
@@ -44,8 +46,18 @@ void forward(ggml_tensor *dst, int ith, int nth, void *opaque) {
     if (plan.async && !s.worker) s.worker.reset(new RowQueue(8));
     s.q.resize(4*n*128); s.k.resize(n*128); s.v.resize(n*128); s.y.resize(4*n*128);
     s.limits.resize(4*n); s.work.resize(plan.extent/4); s.scale.resize(4*n);
+#ifdef __APPLE__
     auto old=BLASGetThreading();
     BLASSetThreading(BLAS_THREADING_SINGLE_THREADED);
+#else
+    // A private, statically linked BLAS instance for concurrent KV groups.
+    // Do not change the process-wide state of the upstream BLAS backend.
+    static const bool single=[] {
+        openblas_set_num_threads(1);
+        return openblas_get_num_threads()==1;
+    }();
+    GGML_ASSERT(single);
+#endif
     for(int i=0;i<4*n;++i) s.limits[i]={0,i/4+1};
     for(int group=ith; group<8; group+=lanes) {
         for(int i=0; i<n; ++i) {
@@ -63,7 +75,9 @@ void forward(ggml_tensor *dst, int ith, int nth, void *opaque) {
             std::memcpy((char *)dst->data+(4*group+h)*dst->nb[2]+i*dst->nb[1],
                         s.y.data()+(4*i+h)*128,512);
     }
+#ifdef __APPLE__
     BLASSetThreading(old);
+#endif
 }
 }
 

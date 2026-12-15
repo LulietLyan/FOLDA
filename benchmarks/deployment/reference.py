@@ -1,4 +1,4 @@
-"""Independent dense Qwen3-4B forward. Recompute history in the requested dtype."""
+"""Independent dense Qwen3-4B or 8B forward. Recompute history in the requested dtype."""
 import json
 import time
 from pathlib import Path
@@ -45,9 +45,10 @@ def reference(weights,ids,dtype):
         h = h+mm(merged,a+"o_proj")
         x = norm(h,block+"post_attention_layernorm")
         h = h+mm(silu(mm(x,f+"gate_proj"))*mm(x,f+"up_proj"),f+"down_proj")
-    # The output matrix is tied to the embedding table. Split only over output rows.
+    # 4B ties embeddings, 8B has a separate output head. Split over output rows.
     last = norm(h[[-9,-1]],"model.norm")
-    return torch.cat([linear(last,w.to(dtype)) for w in weights["model.embed_tokens.weight"].split(4096)],-1)
+    head = weights.get("lm_head.weight", weights["model.embed_tokens.weight"])
+    return torch.cat([linear(last,w.to(dtype)) for w in head.split(4096)],-1)
 
 
 @torch.inference_mode()

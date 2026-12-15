@@ -29,6 +29,10 @@ class TunerTest(unittest.TestCase):
             self.assertEqual(tuner.select(b,x),(mode,{}))
             torch.testing.assert_close(tuner.build(b,x)(x),b.module(x),atol=0,rtol=0)
             self.assertEqual(set(tuner.select(c,x)[1]),{"direct","vectors"})
+            # A change to the allowed kernels must invalidate even a usable cached mode.
+            matrix_only = ReadoutSearch(c.module,share=False)
+            self.assertEqual(set(tuner.select(matrix_only,x)[1]),{"direct"})
+            self.assertEqual(tuner.select(matrix_only,x),("direct",{}))
             self.assertTrue(tuner.select(b,x[:4])[1])
             with self.assertRaises(ValueError):
                 tuner.select(b,x.double())
