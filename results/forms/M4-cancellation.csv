@@ -1,0 +1,8 @@
+method,passed,nonfinite,worst64,worst32
+original,5,0,0.0,0.0
+keep_before,5,0,0.0,0.0
+keep_direct,5,0,0.0,0.0
+keep_left,0,0,0.00775,0.00775
+fold_direct,0,0,0.00101,0.00101
+fold_left,0,0,0.00706,0.00706
+fold_left_joined,0,0,0.00706,0.00706

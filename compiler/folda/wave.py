@@ -32,6 +32,32 @@ class Plan:
     reuse_gaps: list     # intervening events since last release at same base
 
 
+def row_frontier(rows, reads, stripe, *, partial=True):
+    """Lower independent row-local reads (key, first, stop) to a prefix stream.
+
+    A None key waits for [0, stop). The final wait retires the descriptor.
+    Readers must have disjoint outputs, with no cross-row dependencies.
+    """
+    if rows <= 0 or stripe <= 0:
+        raise ValueError("invalid row geometry")
+    pieces = []
+    for key, first, stop in reads:
+        if key is None or not 0 <= first < stop <= rows:
+            raise ValueError("invalid read interval")
+        for start in range(first, stop, stripe):
+            pieces.append((key, start, min(start+stripe, stop)))
+    ready = 0
+    events = []
+    for key, start, stop in sorted(pieces, key=lambda piece: piece[2]):
+        if stop > ready:
+            ready = stop if partial else rows
+            events.append((None, 0, ready))
+        events.append((key, start, stop))
+    if ready < rows:
+        events.append((None, 0, rows))
+    return events
+
+
 def allocate(ranges, sizes, reuse=True, budget=None):
     """First fitting address gap. Sizes include any backend-required padding."""
     live = []  # sorted by address

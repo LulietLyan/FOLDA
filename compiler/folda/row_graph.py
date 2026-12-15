@@ -44,8 +44,9 @@ def projections(m, k, branches, block, vector=False, ahead=0, lags=(), reuse=Tru
     return plan, steps
 
 
-def attention(spans, keys, block, stripe, ahead, budget=None, compact=False, advance=()):
-    """In-place asynchronous map. Each output call owns temporary packed rows."""
+def attention(spans, keys, block, stripe, ahead, budget=None, compact=False, advance=(),
+              *, direct=False):
+    """Direct row-major consumers need no temporary transpose buffer."""
     if stripe <= 0 or stripe % 16 or ahead not in (0, 1):
         raise ValueError("unsupported stripe or queue depth")
     tiles = cover(spans, keys, block)
@@ -61,12 +62,14 @@ def attention(spans, keys, block, stripe, ahead, budget=None, compact=False, adv
         tasks.append(Task(prob, 2*i+1, (score,), 4*t.area, async_op=True, inplace=True))
         for r in range(0, t.rows, stripe):
             padded = (min(stripe, t.rows-r)+15)//16*16
-            tasks.append(Task((i, 3, r), 2*i+1, (prob,), 4*padded*(t.hi-t.lo)))
+            size = 0 if direct else 4*padded*(t.hi-t.lo)
+            tasks.append(Task((i, 3, r), 2*i+1, (prob,), size))
     plan = schedule(tasks, 2*ahead, budget=budget, compact=compact)
     _check_banks(plan, 1)
     steps, offsets = [], []
     for (i, op, r), wait in plan.steps:
         rows = tiles[i].rows
         steps.append((2 if wait else op, i, r, min(stripe, rows-r) if op == 3 else rows))
-        offsets.append((plan.offsets[i, 0, 0]//4, plan.offsets[i, op, r]//4))
+        raw = plan.offsets[i, 0, 0]//4
+        offsets.append((raw, raw if direct else plan.offsets[i, op, r]//4))
     return plan, tiles, steps, offsets

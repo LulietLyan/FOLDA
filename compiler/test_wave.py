@@ -1,12 +1,45 @@
 from itertools import permutations, product
 import unittest
-from folda.wave import Task, schedule
+from folda.wave import Task, schedule, row_frontier
 from folda.row_graph import projections, attention
 from folda.intervals import visible
 from folda.placement import place
 
 
 class WaveTest(unittest.TestCase):
+    def test_row_frontier(self):
+        for rows in range(1, 6):
+            bounds = [(first, stop) for stop in range(1, rows+1) for first in range(stop)]
+            for left, right in product(bounds, repeat=2):
+                reads = [('left', *left), ('right', *right)]
+                expected = sorted((name, row) for name, first, stop in reads
+                                  for row in range(first, stop))
+                for stripe in range(1, rows+2):
+                    stream = row_frontier(rows, reads, stripe)
+                    full = row_frontier(rows, reads, stripe, partial=False)
+                    ready, actual, calls = 0, [], []
+                    for key, first, stop in stream:
+                        if key is None:
+                            self.assertGreater(stop, ready)
+                            ready = stop
+                        else:
+                            self.assertEqual(stop, ready)
+                            self.assertLessEqual(stop-first, stripe)
+                            actual.extend((key, row) for row in range(first, stop))
+                            calls.append((key, first, stop))
+                    self.assertEqual(ready, rows)
+                    self.assertEqual(sorted(actual), expected)
+                    self.assertEqual(full, [(None, 0, rows), *calls])
+                    self.assertEqual(len(stream)-len(calls), len({rows, *(call[2] for call in calls)}))
+
+    def test_row_frontier_invalid(self):
+        self.assertEqual(row_frontier(7, [], 4), [(None, 0, 7)])
+        for read in [(None, 0, 1), ('read', -1, 4), ('read', 1, 1), ('read', 0, 8)]:
+            with self.assertRaises(ValueError):
+                row_frontier(7, [read], 4)
+        with self.assertRaises(ValueError):
+            row_frontier(7, [], 0)
+
     def test_exhaustive(self):
         # All ordered-edge DAGs on four vertices, all async subsets. Compare
         # with an independent enumeration of every valid sequential order.
@@ -67,6 +100,22 @@ class WaveTest(unittest.TestCase):
                     size = 16*(tiles[i].hi-tiles[i].lo)
                     self.assertTrue(raw+tiles[i].area <= tmp or tmp+size <= raw)
                     self.assertLessEqual((tmp+size)*4, p.extent)
+
+    def test_direct_consumers(self):
+        for tokens, group, window in [(7, 3, 0), (391, 2, 93)]:
+            spans = visible(tokens, group, 512, window)
+            for stripe in (16, 128):
+                for ahead in (0, 1):
+                    args = spans, 512, 128, stripe, ahead
+                    packed, tiles, steps, _ = attention(*args)
+                    plan, direct_tiles, events, offsets = attention(*args, direct=True)
+                    self.assertEqual((direct_tiles, events), (tiles, steps))
+                    self.assertEqual(plan.ranges, {key: value for key, value in packed.ranges.items()
+                                                   if key[1] == 0})
+                    self.assertLess(plan.peak, packed.peak)
+                    for (_, index, _, _), (raw, dst) in zip(events, offsets):
+                        self.assertEqual(raw, dst)
+                        self.assertLessEqual(4*(raw+tiles[index].area), plan.extent)
 
     def test_invalid(self):
         a = Task("a", 0, size=64)
