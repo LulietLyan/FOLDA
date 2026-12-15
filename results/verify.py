@@ -143,6 +143,8 @@ def forms(platform):
 
 
 if __name__ == "__main__":
+    subprocess.run([sys.executable, "-B", str(BENCH/"paper"/"report.py"),
+                    str(ROOT/"paper")], check=True)
     for folder in ("demand_space", "demand_space/vectors", "demand_space/shenchao/base",
                    "demand_space/shenchao/vectors", "demand_space/shenchao/wheel",
                    "demand_space/shenchao/explicit"):

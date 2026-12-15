@@ -6,8 +6,12 @@ FOLDA 是面向 Arm CPU 的融合算子研究编译器。它研究的核心问�
 
 [快速开始](#快速开始) · [算法架构](#算法架构) · [KernelBench](#kernelbench) · [llama.cpp](#llamacpp) · [跨平台对照](#跨平台对照) · [结果与复算](results/README.md)
 
+**论文评测**　[一页两表一图](results/paper/evaluation.pdf) · [实验协议与结果](benchmarks/paper/README.md) · [跨设备自动选择](benchmarks/paper/transfer.md)
+
 | 评测 | 目前可以确认的结果 |
 |---|---|
+| 七个多消费者合成图，Apple M4 | 相对 PyTorch、TorchInductor 和同后端 Independent 的几何平均加速为 **1.78×、1.60×、1.21×**。五个案例的五个种子均快于 Independent。 |
+| 设备选择，M4 与深超鲲鹏 920（OpenBLAS 0.3.34） | 同一选择器在 8 组新图中有 6 组选择不同。相对两台机器共用的逐图最佳固定方案，几何平均加速为 **1.027×**。 |
 | KernelBench Level 2，Apple M4 | 全部 100 题完成 CPU 前向。37 题部分生成，33 题通过双参考校验，31 题的耗时中位数低于 PyTorch。 |
 | llama.cpp，Qwen3-4B，Apple M4 | 实验路径已接入全部 36 层的输入处理。512 词元输入、生成 16 词元时，上游完整请求为 **7.031 s**，联合调度为 **5.959 s**，同后端固定同步分块为 **5.896 s**。 |
 | 合成融合图，Apple M4 与 Linux Arm | 归一化投影的自动方案相对同一矩阵库执行的原图分别加速 **5.12×** 和 **6.40×**。窄投影在两机上都略慢。两平台使用不同形状。 |

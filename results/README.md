@@ -17,6 +17,12 @@ python3 -B results/verify.py
 | TorchInductor 九题对照 | 从进程耗时与双参考误差核对合格集合和速度比 | 首次编译、各轮计时与原生代码 |
 | 其他对照 | 保留逐方法或逐组结果，见下方各节 | `verify.py` 未重建这些历史批次 |
 
+## 论文评测
+
+[一页版 PDF](paper/evaluation.pdf) · [完整前向](paper/performance.csv) · [消费者消融](paper/ablation.pdf) · [真实注意力](paper/attention.csv) · [实验说明](../benchmarks/paper/README.md)
+
+主实验从 [60 份进程内案例记录](paper/main.jsonl)复算。设备检验从 [96 份校准与测试记录](paper/devices.jsonl)复算[两机结果](paper/transfer.csv)。验证程序检查每个输出的存档误差、共享输入、校准目标和选择，重新执行数值验证需要目标机器。深超正式实验使用 OpenBLAS 0.3.34，旧版本结果只作历史对照。
+
 ## 多消费者需求空间
 
 [方法与解释](../benchmarks/demand_space/README.md) · [首轮计时](demand_space/samples.csv) · [首轮选择](demand_space/choices.csv) · [首轮汇总](demand_space/summary.csv) · [逐方向实验计时](demand_space/vectors/samples.csv) · [逐方向实验选择](demand_space/vectors/choices.csv) · [逐方向实验汇总](demand_space/vectors/summary.csv)

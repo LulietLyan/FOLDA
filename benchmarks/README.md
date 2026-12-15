@@ -4,6 +4,8 @@
 
 ## 主评测
 
+[论文评测](paper/README.md)将 M4 四方法对比、消费者数量消融和 Qwen3-4B 单组注意力压缩到[一页](../results/paper/evaluation.pdf)。[设备选择检验](paper/transfer.md)在深超使用 OpenBLAS 0.3.34。
+
 | 目标 | 运行入口 | 输出 |
 |---|---|---|
 | 对固定任务集核对覆盖率、数值和完整前向延迟 | [KernelBench](kernelbench/README.md) · [Level 2 复测](deployment/kernelbench.sh) | 逐题主表、失败原因、独立原生对照 |
