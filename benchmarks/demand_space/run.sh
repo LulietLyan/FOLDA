@@ -11,14 +11,9 @@ if [[ $(uname) == Darwin ]]; then
     sw_vers
     sysctl hw.model hw.memsize machdep.cpu.brand_string
 fi
-seeds='16519 16573 16603 16649 16703'
-if [[ ${1:-} == vectors ]]; then
-    seeds='17207 17231 17257 17299 17321'
-elif [[ $# -ne 0 ]]; then
-    exit 2
-fi
+seeds='17207 17231 17257 17299 17321'
 for seed in $seeds; do
-    "$py" -B benchmarks/demand_space/run.py "$seed" "$@"
+    "$py" -B benchmarks/demand_space/run.py "$seed"
 done
 shasum -a 256 raw/* compiler/folda/*.py benchmarks/demand_space/run.py > run.sha256
 date

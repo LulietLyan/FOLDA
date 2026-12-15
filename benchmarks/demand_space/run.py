@@ -15,9 +15,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"compiler"))
 from folda.demand import compile_demands
 from folda.demand_groups import ReadoutSearch
 
-CASES = [("one",32,128),("one",128,4096),("two",128,4096),
-         ("mixed",128,4096),("full",128,4096),("mixed",512,512)]
-VECTOR_CASES = [("two",128,4096),("two",32,1024),("two",256,2048),("full",128,4096)]
+CASES = [("two",128,4096),("two",32,1024),("two",256,2048),("full",128,4096)]
 WARM = 3
 
 
@@ -28,8 +26,7 @@ class Readouts(nn.Module):
         self.fc.weight.copy_(torch.randint(-4,5,(128,k)).float()/256)
         self.fc.bias.copy_(torch.randint(-8,9,(128,)).float()/32)
         a,b,c,d = torch.randint(-3,4,(4,128)).float()/8
-        masks = {"one":(a,2*a,-a,3*a),"two":(a,b,a+b,a-b),
-                 "full":(a,b,c,d),"mixed":(a,2*a,-a,b)}[kind]
+        masks = {"two":(a,b,a+b,a-b),"full":(a,b,c,d)}[kind]
         for i,t in enumerate(masks):
             self.register_buffer("v"+str(i),t)
 
@@ -55,29 +52,29 @@ def check(values, refs):
     return worst
 
 
-def sample(gm, seed, case, vector_plans):
-    if vector_plans and os.getenv("FOLDA_FIXTURES"):
+def sample(gm, seed, case):
+    if os.getenv("FOLDA_FIXTURES"):
         from fixtures import load_inputs
         return load_inputs(Path(os.environ["FOLDA_FIXTURES"]),gm,seed,case)
     _,m,k = case
     return torch.randn(2,m,k)
 
 
-def bench(case,seed,vector_plans=False):
+def bench(case,seed):
     kind,m,k=case
     torch.manual_seed(seed)
     rng = random.Random(seed)
     gm = fx.symbolic_trace(Readouts(k,kind).eval())
-    pilot, x = sample(gm,seed,case,vector_plans)
+    pilot, x = sample(gm,seed,case)
     truth = gm(x), copy.deepcopy(gm).double()(x.double())
     t = now()
     graph = compile_demands(gm)
     original = graph.folda_statistics
     prep = now()-t
     t = now()
-    search = ReadoutSearch(original, vector_plans=vector_plans)
+    search = ReadoutSearch(original, vector_plans=True)
     setup = now()-t
-    assert search.space.width=={"one":1,"two":2,"mixed":2,"full":4}[kind]
+    assert search.space.width=={"two":2,"full":4}[kind]
     t = now()
     mac_cost, mac_plan = search.choose(search.macs)
     mac_ns = now()-t
@@ -141,13 +138,12 @@ if __name__=="__main__":
     assert __debug__
     torch.set_num_threads(1)
     seed = int(sys.argv[1])
-    vectors = sys.argv[2:]==["vectors"]
-    cases = (VECTOR_CASES if vectors else CASES).copy()
+    cases = CASES.copy()
     random.Random(seed).shuffle(cases)
     print(torch.__version__,torch.get_num_threads(),torch.__config__.show(),flush=True)
     with torch.inference_mode():
         for case in cases:
-            result=bench(case,seed,vectors)
+            result=bench(case,seed)
             path=Path("raw")/("-".join(map(str,(*case,seed)))+".json")
             with path.open("x") as f:
                 json.dump(result,f)

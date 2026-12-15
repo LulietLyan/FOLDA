@@ -146,8 +146,7 @@ def readouts(name, seed, meta):
 
 
 def attention(name, meta):
-    sys.path.insert(0,str(ROOT/"benchmarks/gqa"))
-    from bench import Native, visible
+    from gqa import Native, visible
     n = GQA[name]
     q,k,v,y = [torch.from_file(f"inputs/{n}-0-{key}.bin",
                                size=n*128*(4 if key in "qy" else 1)).view(-1,128)
@@ -160,7 +159,7 @@ def attention(name, meta):
         refs.append(score.masked_fill(mask,-math.inf).softmax(1) @ v.to(dtype))
     refs.append(y)
     compiled = compile_graph(Causal().eval(),(q,k,v),meta)
-    op = Native(q,k,v,visible(n,4,n),True,256,True,3,"flow",65536)
+    op = Native(q,k,v,visible(n,4,n),block=256,workers=3,cost=65536)
     meta["native"] = op.meta
     def execute():
         # Hand the caller a fresh output, including the copy in timing.
@@ -222,12 +221,8 @@ if __name__=="__main__":
     assert __debug__
     suite,seed = sys.argv[1],int(sys.argv[2])
     assert suite in ("readouts","gqa") and seed in SEEDS
-    if suite=="readouts":
-        torch.set_num_threads(1)
-        torch.set_num_interop_threads(1)
-    else:
-        sys.path.insert(0,str(ROOT/"benchmarks/gqa"))
-        import bench
+    torch.set_num_threads(1 if suite=="readouts" else 4)
+    torch.set_num_interop_threads(1)
     config.freezing = True
     print(torch.__version__,torch.get_num_threads(),config.freezing,flush=True)
     names = list(READOUTS if suite=="readouts" else GQA)

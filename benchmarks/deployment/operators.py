@@ -1,4 +1,4 @@
-"""Check a new pinned Level 2 run, including replays, against the previous campaign."""
+"""Check a pinned Level 2 run and separate numerical failures from valid timings."""
 import csv
 import hashlib
 import json
@@ -10,11 +10,23 @@ import tarfile
 import tempfile
 
 
+# The published run hashed the entire staging tree, including unused modules.
+# Check it from Git when a local copy of that historic tree is unavailable.
+REVISION = "69e97cf9b69e90f7291e90b3250db1df59e4f7df"
+REPO = Path(__file__).resolve().parents[2]
+
+
+def source_bytes(stage, relative):
+    if stage.is_dir():
+        return (stage / relative).read_bytes()
+    return subprocess.check_output(["git", "show", f"{REVISION}:{relative.as_posix()}"], cwd=REPO)
+
+
 def verify(folder,source):
     snapshot=folder/"rerun"
     stage=snapshot/"folda-stage"
-    bench=stage/"benchmarks"/"kernelbench"
-    catalog=json.loads((bench/"catalog.json").read_text())
+    bench=Path("benchmarks/kernelbench")
+    catalog=json.loads(source_bytes(stage,bench/"catalog.json"))
     assert catalog["revision"]=="423217d9fda91e0c2d67e4a43bf62f96f6d104f1"
     suite=f"KernelBench-{catalog['revision']}"
     names={}
@@ -32,8 +44,12 @@ def verify(folder,source):
             if name.startswith("tasks/"):
                 assert checksum==names[Path(name).name],name
                 continue
-            base=root if name=="stage" else (stage/"compiler" if "/" in name else bench)
-            assert hashlib.sha256((base/name).read_bytes()).hexdigest()==checksum,name
+            if name == "stage":
+                data = (root/name).read_bytes()
+            else:
+                base = Path("compiler") if "/" in name else bench
+                data = source_bytes(stage,base/name)
+            assert hashlib.sha256(data).hexdigest()==checksum,name
     result=dict(revision=catalog["revision"],levels={k:len(v) for k,v in catalog["levels"].items()},
                 tar_sha256=hashlib.sha256(source.read_bytes()).hexdigest())
     (folder/"kernelbench-source.json").write_text(json.dumps(result,indent=2))
@@ -42,9 +58,7 @@ def verify(folder,source):
 
 def main(folder):
     snapshot=folder/"rerun"
-    bench=snapshot/"folda-stage"/"benchmarks"/"kernelbench"
-    old=folder.parent/"kernelbench"
-    prior={int(r["id"]):r for r in csv.DictReader((old/"summary.csv").open())}
+    bench=REPO/"benchmarks"/"kernelbench"
     with tempfile.TemporaryDirectory() as dest:
         p=Path(dest)
         for name,num in (("main",111),("conv",126)):
@@ -55,14 +69,11 @@ def main(folder):
             assert len(list(out.iterdir()))==num
         subprocess.run([sys.executable,str(bench/"summarize.py"),str(p)],check=True)
         rows=list(csv.DictReader((p/"summary.csv").open()))
-        assert len(rows)==len(prior)==100
+        assert {int(r["id"]) for r in rows}==set(range(1,101)) and len(rows)==100
         for r in rows:
-            old_row=prior[int(r["id"])]
             r["origin"]="new replay" if r["family"].startswith("Conv") else "new comparison"
             if r["origin"]=="new replay" and r["status"]=="replayed":
                 assert r["route"]=="fallback" and not r["ratio"]
-            r["prior_status"]=old_row["status"]
-            r["prior_ratio"]=old_row["ratio"]
             r["validated_ratio"]=r["ratio"] if r["status"]=="ok" else ""
         with (folder/"level2.csv").open("w",newline="") as f:
             w=csv.DictWriter(f,fieldnames=rows[0].keys())

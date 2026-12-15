@@ -25,7 +25,7 @@ def available():
 def diagnostic(seed,m,k,out,perf):
     torch.manual_seed(seed)
     gm = fx.symbolic_trace(Readouts(k,"two").eval())
-    _, x = sample(gm,seed,("two",m,k),True)
+    _, x = sample(gm,seed,("two",m,k))
     refs = gm(x),copy.deepcopy(gm).double()(x.double())
     graph = compile_demands(gm)
     search = ReadoutSearch(graph.folda_statistics,vector_plans=True)

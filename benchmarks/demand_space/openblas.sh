@@ -27,36 +27,31 @@ export LD_PRELOAD="$BLAS_LIB"
 exec "$BASE_PY" "$@"
 END
 chmod 700 with-blas
-for profile in explicit wheel; do
-    export PYTHON="$BASE_PY"
-    pattern=libopenblasp-.*3.29.so
-    if [[ $profile == explicit ]]; then
-        export PYTHON="$PWD/with-blas"
-        pattern=matmul.so
-    fi
-    LD_DEBUG=bindings "$PYTHON" -B - <<'PY' 2>&1 | awk '/binding file.*libtorch_cpu.*(gemm|gemv|dot)/ || /Error|Traceback/' > "$profile.bindings"
+profile=explicit
+export PYTHON="$PWD/with-blas"
+pattern=matmul.so
+LD_DEBUG=bindings "$PYTHON" -B - <<'PY' 2>&1 | awk '/binding file.*libtorch_cpu.*(gemm|gemv|dot)/ || /Error|Traceback/' > "$profile.bindings"
 import torch
 torch.set_num_threads(1)
 for dtype in (torch.float32,torch.float64):
     x = torch.ones(128,4096,dtype=dtype)
     assert (x @ x[:2].t()).min().item()==4096 and x.mv(x[0]).min().item()==4096
 PY
-    for symbol in dgemm_ dgemv_ sgemm_; do
-        grep -E "$pattern.*$symbol" "$profile.bindings"
-    done
-    mkdir "$profile"
-    (
-        cd "$profile"
-        ln -s ../compiler .
-        ln -s ../benchmarks .
-        bash benchmarks/demand_space/run.sh vectors
-        sha256sum -c run.sha256
-        "$BASE_PY" -B benchmarks/demand_space/report.py public raw
-    )
-    "$PYTHON" -B benchmarks/demand_space/events.py > "$profile.csv"
+for symbol in dgemm_ dgemv_ sgemm_; do
+    grep -E "$pattern.*$symbol" "$profile.bindings"
 done
+mkdir "$profile"
+(
+    cd "$profile"
+    ln -s ../compiler .
+    ln -s ../benchmarks .
+    bash benchmarks/demand_space/run.sh
+    sha256sum -c run.sha256
+    "$BASE_PY" -B benchmarks/demand_space/report.py public raw
+)
+"$PYTHON" -B benchmarks/demand_space/events.py > "$profile.csv"
 sha256sum donau.sh compiler/folda/*.py benchmarks/demand_space/*.{py,sh} \
     benchmarks/pipeline/counters.cpp events.so *.bindings *.csv synthetic/fixtures.csv \
-    {wheel,explicit}/{run.sha256,raw/*.json,public/*.csv} > all.sha256
+    explicit/{run.sha256,raw/*.json,public/*.csv} > all.sha256
 date
 echo done

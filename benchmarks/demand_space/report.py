@@ -10,13 +10,9 @@ KEYS = ["kind","m","k","seed"]
 PLAN = ["rank","direct","basis","mac","auto"]
 COST = ["prepare_ns","setup_ns","search_ns","calibrate_ns"]
 TIMES = [f"t{i}_ns" for i in range(1,16)]
-CASES = {("one",32,128),("one",128,4096),("two",128,4096),
-         ("mixed",128,4096),("full",128,4096),("mixed",512,512)}
-SEEDS = {16519,16573,16603,16649,16703}
-COUNTS = {"one":35,"mixed":26,"full":15,"two":20}
-VECTOR_CASES = {("two",128,4096),("two",32,1024),("two",256,2048),("full",128,4096)}
-VECTOR_SEEDS = {17207,17231,17257,17299,17321}
-VECTOR_COUNTS = {"two":45,"full":35}
+CASES = {("two",128,4096),("two",32,1024),("two",256,2048),("full",128,4096)}
+SEEDS = {17207,17231,17257,17299,17321}
+COUNTS = {"two":45,"full":35}
 
 
 def require(ok, what):
@@ -55,11 +51,8 @@ def export(dest, raw):
     write(dest/"samples.csv", KEYS+["tag","macs_per_row","pilot_sum_ns","fp32","fp64"]+TIMES, samples)
 
 
-def proportional(kind, tag):
-    # For these exact synthetic masks, the only proportional subsets are
-    # subsets of 0123 for one, and subsets of 012 for mixed.
-    return all(g[0] in ("d","v") or kind=="one" or (kind=="mixed" and "3" not in g)
-               for g in tag.split("+"))
+def uncompressed(tag):
+    return all(g[0] in ("d","v") for g in tag.split("+"))
 
 
 def width(kind, tag):
@@ -69,10 +62,6 @@ def width(kind, tag):
     for g in tag.split("+"):
         if g[0] in "dv":
             total += len(g)-1
-        elif kind=="one":
-            total += 1
-        elif kind=="mixed":
-            total += 1+int("3" in g)
         elif kind=="two":
             total += 2
         else:
@@ -85,8 +74,7 @@ def summary(dest):
         return (r["kind"], int(r["m"]), int(r["k"])), int(r["seed"])
     rows = read(dest/"choices.csv")
     choices = {key(r):r for r in rows}
-    vectors = {s for c,s in choices} == VECTOR_SEEDS
-    cases,seeds,counts = (VECTOR_CASES,VECTOR_SEEDS,VECTOR_COUNTS) if vectors else (CASES,SEEDS,COUNTS)
+    cases,seeds,counts = CASES,SEEDS,COUNTS
     require(len(rows)==len(choices) and set(choices)=={(c,s) for c in cases for s in seeds},
             "missing or duplicate choice")
     groups = defaultdict(dict)
@@ -100,7 +88,7 @@ def summary(dest):
     for case in sorted(cases):
         kind = case[0]
         trials, candidates = [], None
-        rank = {"one":1,"mixed":2,"two":2,"full":4}[kind]
+        rank = {"two":2,"full":4}[kind]
         for seed in sorted(seeds):
             c = choices[case,seed]
             require(int(c["rank"])==rank and c["direct"]=="d0123" and
@@ -125,7 +113,7 @@ def summary(dest):
         def best(pool):
             return min(pool,key=lambda p:(time(p),p))
         fixed = best(candidates)
-        simple = best(p for p in candidates if proportional(kind,p))
+        simple = best(p for p in candidates if uncompressed(p))
         names = ["torch","legacy","direct","basis","mac","auto",fixed,simple,"rank_first"]
         yield [*case,rank,len(candidates),fixed,simple,
                *[f"{time(name)/1e3:.3f}" for name in names],

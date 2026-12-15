@@ -1,8 +1,8 @@
 # 多消费者共同需要多少信息
 
-[数学定义与证明](theory.md) · [TASO、Mirage、Prism 对照](related.md) · [精确消元](../../compiler/folda/demand_space.py) · [FX 原型](../../compiler/folda/demand_groups.py) · [第一轮](../../results/demand_space/summary.csv) · [第二轮](../../results/demand_space/vectors/summary.csv)
+[数学定义与证明](../../paper/theory.md) · [TASO、Mirage、Prism 对照](../../paper/related.md) · [精确消元](../../compiler/folda/demand_space.py) · [FX 原型](../../compiler/folda/demand_groups.py) · [双平台汇总](../../results/demand_space/comparison.csv)
 
-**结论。** 冻结的四个读者即使两两都不成比例，仍可能只需两个线性读数。两组较大合成图在 Apple M4 上分别获得 1.25×、1.23× 加速，在[深超与 OpenBLAS 0.3.34](shenchao.md)上分别获得 1.13×、1.12× 加速。比较对象已经可以自由分组并逐方向计算。先取最小维度再选执行方式也取得相同结果。Qwen3-4B 的真实样本则暴露了精确降维的限制。尚无依据把这项收益推广到整模型，或主张联合搜索优于分阶段优化。
+**结论。** 冻结的四个读者即使两两都不成比例，仍可能只需两个线性读数。两组较大合成图在 Apple M4 上分别获得 1.25×、1.23× 加速，在[深超与 OpenBLAS 0.3.34](../../results/demand_space/arm/summary.csv)上分别获得 1.13×、1.12× 加速。比较对象已经可以自由分组并逐方向计算。在这两个大形状上，先取最小维度再选执行方式也取得相同结果。Qwen3-4B 的真实样本则暴露了精确降维的限制。尚无依据把这项收益推广到整模型，或主张联合搜索优于分阶段优化。
 
 ## 变换范围
 
@@ -38,24 +38,11 @@ with torch.inference_mode():
 
 示例中的 `gm` 为已冻结的 PyTorch FX 图，选择依据是乘加次数。[实验驱动](run.py)另用独立输入计时并按相同的分组算法选择。输入须为连续的 CPU FP32 二维张量。只允许在可重结合、已复验输出的推理实验里使用。当前未对任意输入证明浮点误差上界。
 
-## 两轮 M4 实验
+## 共享表示的分阶段对照
 
-四个读者作用于同一个 $m\times k$ 输入经过线性层得到的 $m\times128$ 隐藏矩阵。各读者静态逐列乘权、加偏置、取行均值，有一路保留末维。静态系数选用小整数除以 2 的幂，便于检查精确行关系。四种图的掩码分别为 `one` 的 $(a,2a,-a,3a)$，`mixed` 的 $(a,2a,-a,b)$，`two` 的 $(a,b,a+b,a-b)$ 及 `full` 的 $(a,b,c,d)$。各轮都是完整四输出图的延迟，单位为微秒，越低越好。
+固定隐藏宽度 128，四个读者逐列乘权、加偏置并取行均值。`two` 的系数为 $(a,b,a+b,a-b)$，`full` 为 $(a,b,c,d)$。系数用小整数除以 2 的幂构造。所有候选只转换一次输入。`d` 直接做整组矩阵乘法，`b` 先求独立行再恢复，`v` 和 `s` 分别用逐方向矩阵向量乘法执行上述两种表示。
 
-**第一轮。** 每组可直接做一次矩阵乘法 `d`，或以独立行计算后用稠密矩阵恢复 `b`。允许同一输入分组，所有新方案只做一次输入转 FP64。旧实现 `legacy` 每个读者都转一次，不宜把与它的全部差距归给共享表示。
-
-| 图与 $m\times k$ | 候选数 | PyTorch 原图 | 旧实现 | 整组直接 | 整组最小维度 | 按乘加数 | 按实测自动选 | 最佳固定 | 只合并成比例行的最佳固定 |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| one 32×128 | 35 | 30.62 | 29.12 | 18.25 | 18.83 | 18.83 | 18.71 | 18.25 | 18.25 |
-| one 128×4096 | 35 | 168.42 | 291.38 | 139.38 | 75.71 | 75.71 | 75.71 | 75.71 | 75.71 |
-| mixed 128×4096 | 26 | 168.17 | 291.38 | 139.21 | 141.08 | 89.54 | 89.54 | 89.54 | 89.54 |
-| mixed 512×512 | 26 | 114.88 | 161.88 | 79.67 | 82.79 | 59.92 | 59.92 | 59.92 | 59.92 |
-| two 128×4096 | 20 | 166.21 | 291.21 | 138.92 | 141.08 | 141.08 | 117.29 | 117.29 | 117.29 |
-| full 128×4096 | 15 | 164.25 | 290.96 | 139.79 | 139.79 | 139.79 | 117.21 | 117.21 | 117.21 |
-
-六项最佳固定方案都只需直接计算或合并成比例的行。`mixed` 选择 `b012+d3`，前三路共享一个读数，第四路单算。`two` 选择四路分别直接计算，第一轮先限定最小维度的方案耗时 141.08 µs。此时很容易误判联合搜索有不可替代的优势。
-
-**第二轮。** 给压缩和直接方案同时增加逐方向执行的能力。`v` 逐方向算全部行，`s` 逐方向算独立行后恢复。两者均用 `torch.mv` 并堆叠结果。采用另一组种子，增加两个新形状，原始对照与新方案在同批复测。没有改动原生后端。
+下表为 [M4 完整前向](../../results/demand_space/m4/summary.csv)，单位为微秒。这组实验与论文主表使用不同的种子和计时轮数，不能混合统计。
 
 | 图与 $m\times k$ | 候选数 | 整组 d | 整组 b | 整组 v | 整组 s | 最佳未压缩 | 最佳固定 | 先限最小维度 | 自动选择 | 逐种子命中最快 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -66,15 +53,15 @@ with torch.inference_mode():
 
 - `two` 的两个大形状相对各自最佳未压缩固定方案快 1.248× 和 1.226×。即使每个种子事后单独选最快未压缩方案，配对速度比仍分别为 1.223–1.257×、1.223–1.241×。这组对照在相同逐方向原语下区分了计算消除与改变矩阵形状的收益。
 - 较小的 `two` 有一次输给未压缩方案。`full` 没有线性冗余，同样可以靠改变执行方式从 140.708 降至 113.083 µs。没有硬件事件证据可进一步归因。
-- 将同一份校准表先限制到总读数最少的候选，再按校准时间选方案。第二轮 20 次与联合选择完全相同。第一轮 `two` 的差距随候选扩充消失。两阶段对照是复算策略，未独立测量它的编译开销。
+- 将同一份校准表先限制到总读数最少的候选，再按校准时间选方案。M4 的 20 次与联合选择完全相同。深超有 [16/20 次相同](../../results/demand_space/arm/summary.csv)，四次差异都在小输入。两阶段对照是复算策略，未独立测量它的编译开销。
 
 ### 测量和复算口径
 
 Apple M4，24 GiB，macOS 26.4，Python 3.9.6，PyTorch 2.8.0，单线程推理。每个种子独立启动进程，形状和方法顺序打乱。校准用另一输入，先预热 3 次再取 7 次孤立组耗时的中位数。每个完整图预热 3 次后取 15 次中位数，再取五个种子的中位数。计时包含输入转换、所有读者、恢复、偏置、输出整理和框架调用，排除图跟踪、准备、校准和候选切换。固定最佳按同一标签跨种子的中位数选，逐种子最快允许每次事后换策略。两者仅限已枚举候选。五个种子不足以推断跨机器或跨模型的统计稳定性。
 
-全部 1,735 条方法与种子记录均在计时前后逐输出检查有限性、形状、连续性和类型。与原图 FP32、FP64 两套参考的最大绝对误差分别为 $1.640\times10^{-7}$ 以内和 $1.624\times10^{-7}$ 以内，均满足严格小于 $10^{-4}$。相同输入上的前后检查不构成对未测输入的浮点证明。
+两台设备各有 890 条方法与种子记录，与 FP32、FP64 参考的最大绝对误差均小于 $1.2\times10^{-7}$，检查阈值为严格小于 $10^{-4}$。[深超硬件事件](../../results/demand_space/counters.csv)来自独立测量，不能直接解释 M4 的性能。
 
-[第二轮准备记录](../../results/demand_space/vectors/choices.csv)中，128×4096 的 `two` 原图准备中位数为 0.875 ms，精确分析 54.172 ms，校准含候选构造和动态规划 22.089 ms，另计按乘加数搜索 0.388 ms。按每次节约 22.333 µs 粗估，仅分析加校准约需 3,400 次复用才能摊平，假设对照没有这两项花销。尚未计入图跟踪和最终模块装配，短请求不能直接套用稳态加速比。没有在这组新图上运行外部图编译器或单独调用 Accelerate。
+[M4 准备记录](../../results/demand_space/m4/choices.csv)中，128×4096 的 `two` 原图准备中位数为 0.875 ms，精确分析 54.172 ms，校准含候选构造和动态规划 22.089 ms，另计按乘加数搜索 0.388 ms。按每次节约 22.333 µs 粗估，仅分析加校准约需 3,400 次复用才能摊平，假设对照没有这两项花销。尚未计入图跟踪和最终模块装配，短请求不能直接套用稳态加速比。没有在这组新图上运行外部图编译器或单独调用 Accelerate。
 
 ## Qwen3-4B 的两道限制
 
@@ -86,29 +73,26 @@ Apple M4，24 GiB，macOS 26.4，Python 3.9.6，PyTorch 2.8.0，单线程推理�
 | Q | 4096×2560 | 2560 | 可直接保留输入，线性表示无法再窄 |
 | 前馈门控、上投影分别取秩 | 各 9728×2560 | 各 2560 | 恢复任一路已经需要全部输入方向 |
 
-**只要求最终注意力头输出。** 对[首层首个键值组](../pipeline/README.md)的真实 FP32 键和值做[精确检验](attention.py)。固定每个因果前缀的键和值，允许一个查询头的 128 维查询独立任取。128、512 词元两份抓取中，分别有 8,128 和 130,816 个不同的无序键对和。各前缀所需线性查询维度恰为 $\min(t-1,128)$，$t$ 是当前可见词元数。512 词元样本从第 129 个词元起已满秩。详见[推导与可降维反例](theory.md)及[数据指纹](../../results/demand_space/attention.csv)。
+**只要求最终注意力头输出。** 对[首层首个键值组](../pipeline/README.md)的真实 FP32 键和值做[精确检验](attention.py)。固定每个因果前缀的键和值，允许一个查询头的 128 维查询独立任取。128、512 词元两份抓取中，分别有 8,128 和 130,816 个不同的无序键对和。各前缀所需线性查询维度恰为 $\min(t-1,128)$，$t$ 是当前可见词元数。512 词元样本从第 129 个词元起已满秩。详见[推导与可降维反例](../../paper/theory.md)及[数据指纹](../../results/demand_space/attention.csv)。
 
 这个结论针对固定键值和全空间查询，不涵盖真实前驱限制下的可达集合、跨头输出投影、任意非线性编码或近似方法。它不限制按块计算、避免物化概率矩阵或优化存储流量。两项检查均未改变 llama.cpp 推理，也没有新增真实模型加速证据。
 
 ## 复现
 
-从仓库根目录复算全部公开计时表，只需 Python 标准库。
+在仓库根目录运行 `python3 -B results/verify.py`。计时表可以用标准库复算。重新检查 Qwen 秩证据需要部署权重或输入张量。
+
+1. 在空目录放入 `compiler/` 与 `benchmarks/`。M4 设置 `PYTHON` 后执行 `bash benchmarks/demand_space/run.sh`。用相同 PyTorch 环境、单线程配置运行 `mkdir synthetic` 和 `python3 -B benchmarks/demand_space/fixtures.py synthetic > synthetic/fixtures.csv`，对比[输入指纹](../../results/demand_space/fixtures.csv)。原始 M4 计时未逐次保存输入散列，此清单由原环境和种子重建。
+2. 深超按[提交说明](../README.md)构建 OpenBLAS 0.3.34。在构建目录下新建子目录，放入源码、站点环境脚本与 `synthetic/`。将 [openblas.sh](openblas.sh) 复制为 `donau.sh` 后提交。单独核对动态链接符号，不把跟踪时间计入性能。
+3. 导出两侧的计时与计数器。将实际归档路径代入下面的命令，使用新的输出目录。保留原始日志、绑定记录、校验和与编译参数。
 
 ```bash
-python3 -B results/verify.py
-python3 -B -m unittest discover -s compiler -p 'test_demand_space.py'
-python3 -B -m unittest discover -s benchmarks/demand_space -p 'test_*.py'
-```
-
-重新测量时，分别在两个空目录放入 `compiler/` 和 `benchmarks/demand_space/`。前者运行 `bash benchmarks/demand_space/run.sh`，后者运行 `bash benchmarks/demand_space/run.sh vectors`。用 `PYTHON` 指定装有 PyTorch 的解释器。两次使用独立 `raw/` 目录。在仓库根目录运行以下命令，路径按本机填写。
-
-```bash
-python3 -B benchmarks/demand_space/report.py output/base /path/to/base/raw
-python3 -B benchmarks/demand_space/report.py output/vectors /path/to/vectors/raw
+python3 -B benchmarks/demand_space/report.py output/check/m4 /path/to/m4/raw
+python3 -B benchmarks/demand_space/report.py output/check/arm /path/to/arm/explicit/raw
+cp /path/to/arm/explicit.csv output/check/events.csv
+cp /path/to/synthetic/fixtures.csv output/check/
+python3 -B benchmarks/demand_space/compare.py output/check --export
 python3 -B benchmarks/demand_space/weights.py /path/to/deployment > output/weights.csv
 python3 -B benchmarks/demand_space/attention.py /path/to/pipeline > output/attention.csv
 ```
 
-权重检验依赖 NumPy、[部署基线](../deployment/README.md)的 `llama-src/gguf-py`、`weights.json` 和 `qwen3-4b-f32.gguf`。注意力检验依赖 [capture.cpp](../pipeline/capture.cpp) 生成的 `inputs/` 和 `inputs.sha256`。公开 CSV 提供数值与指纹，重新验证秩需要相同权重或捕获张量。完整 JSON、原始代码快照、依赖版本和机器日志留在本地。第一轮早于加入逐方向选项，当前驱动默认关闭这些选项。
-
-下一项有区分力的验证是从真实图自动找出**原始读者满秩、最终输出需求却严格更小**的切口。应同时对照直接预计算、按比例合并、同公式手写实现和先选维度再调度。在找到这类实例之前，保留本原型作为判别工具。
+权重检验依赖 NumPy、[部署基线](../deployment/README.md)的 `llama-src/gguf-py`、`weights.json` 和 `qwen3-4b-f32.gguf`。注意力检验使用 [capture.cpp](../pipeline/capture.cpp) 生成的 `inputs/` 和 `inputs.sha256`。

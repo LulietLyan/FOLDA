@@ -14,8 +14,8 @@ def read(p):
 
 
 def figure(root):
-    level=read(root/"level2.csv")
-    bench=read(root/"formal"/"benchmark.csv")
+    level=read(root/"kernelbench"/"level2.csv")
+    bench=read(root/"qwen"/"benchmark.csv")
     plt.rcParams.update({"font.family":"DejaVu Sans","font.size":7,"pdf.fonttype":42,
                          "axes.spines.top":False,"axes.spines.right":False,"axes.linewidth":.65,
                          "xtick.major.size":2.4,"ytick.major.size":2.4})

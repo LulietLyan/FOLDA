@@ -1,32 +1,20 @@
-# FOLDA 评测入口
+# 测量与复现
 
-[项目概览](../README.md) · [公开结果与统计口径](../results/README.md) · [编译器](../compiler/README.md)
+公开数据只需在仓库根目录执行 `python3 -B results/verify.py`。重新采样请为每次运行建立独立的空目录，避免覆盖归档。
 
-## 主评测
-
-[论文评测](paper/README.md)将 M4 四方法对比、消费者数量消融和 Qwen3-4B 单组注意力压缩到[一页](../results/paper/evaluation.pdf)。[设备选择检验](paper/transfer.md)在深超使用 OpenBLAS 0.3.34。
-
-| 目标 | 运行入口 | 输出 |
+| 研究问题 | 测量入口 | 结果与解释 |
 |---|---|---|
-| 对固定任务集核对覆盖率、数值和完整前向延迟 | [KernelBench](kernelbench/README.md) · [Level 2 复测](deployment/kernelbench.sh) | 逐题主表、失败原因、独立原生对照 |
-| 比较真实 Qwen3-4B 请求与跨平台注意力 | [生命周期与流水调度](pipeline/README.md) | 上游、自动方案、旧协作流水和固定同步分块 |
-| 测量 Qwen3-4B 的上游部署性能 | [llama.cpp 构建与运行](deployment/README.md) | 输入与生成吞吐、请求延迟、分层耗时、词表分数误差 |
+| 主表、固定秩消融、原生注意力 | [M4 驱动](paper/run.sh) · [协议](paper/protocol.py) | [论文实验](../paper/README.md) |
+| 跨设备执行方式选择 | [设备校准](paper/transfer.sh) | [设备对照](../paper/transfer.md) |
+| 分阶段对照、Qwen 秩检验 | [共享表示](demand_space/README.md) | [双平台结果](../results/demand_space/comparison.csv) |
+| 计算表示搜索 | [投影及对照](forms/README.md) | [M4](../results/forms/M4-summary.csv) · [深超](../results/forms/Linux-summary.csv) |
+| KernelBench Level 2 | [逐题执行](kernelbench/README.md) · [复测](deployment/kernelbench.sh) | [逐题表](../results/kernelbench/level2.csv) |
+| llama.cpp 与 Qwen3-4B | [上游部署](deployment/README.md) · [接入与实测](pipeline/README.md) | [服务请求](../results/pipeline/model.csv) |
 
-## 机制实验
+## 深超作业
 
-| 研究问题 | 入口 | 主要对照 |
-|---|---|---|
-| 最小线性表示是否值得执行 | [多消费者需求空间](demand_space/README.md) | 成比例合并、先选维度再调度、自动分组、Qwen3-4B 精确秩 |
-| 多个消费者共同需要哪些中间值 | [forms](forms/README.md) | 原图、枚举最佳、自动选择、手写和 TorchInductor |
-| 改写计算坐标后能否控制误差 | [conditioning](conditioning/README.md) | 显式投影、坐标变换、校准与抵消输入 |
-| 输入为离散索引时能预先计算哪些贡献 | [indexed](indexed/README.md) | 直接执行、部分表、完整表与整段编码器 |
-| 多个读出能否消除完整投影 | [linux](linux/README.md) | Accelerate、OpenBLAS、TVM Relax 与 Scorch |
-| 如何决定何时等待和复用临时区 | [wave](wave/README.md) · [可移植版本](wave/portable.md) | 被动等待、协作、不同槽数与地址复用顺序 |
-| 如何推导异步读取的最后使用位置 | [lifetime](lifetime/README.md) | 多个投影共享工作区 |
-| 如何组织分组查询注意力 | [gqa](gqa/README.md) | 可见区间、分数存储和流水执行 |
+在登录节点只提交作业和查看状态。在站点授权的队列上使用 Donau。每个新作业目录放入 `benchmarks/`、`compiler/` 和站点提供的 `toolchain.sh`，后者设置 `CC`、`CXX`、库路径及 `suite`，使 `$suite/baseline-python/bin/python` 能加载 PyTorch。要求实际节点支持 SME 和 SVE2，工具链支持对应指令。
 
-## 数据约定
-
-保留各实验的原有代码入口和相对路径。新运行使用独立空目录，按对应协议保存种子、构建参数、硬件信息、原始计时和验证记录。`output/` 用于临时构建与下载，`experiments/` 用于本地归档，`results/` 仅收录筛选后的公开数据与图表。涉及远程执行的脚本依赖运行者已配置的主机别名或集群作业环境。
-
-从新克隆的仓库核对已有结果，可直接运行 `python3 -B results/verify.py`。各实验目录中接收 `experiments/...` 的汇总命令需要先生成相应原始记录。
+1. 从 OpenBLAS 提交 `e0166008be8e466242aa76b2ff75ce3f0fbf574a` 生成 `openblas-0.3.34.tar.gz`。本次源码包 SHA-256 为 `95e9c78b9ff086de70308ff25b4c907ed8d5e17e664ff7a054f084faf100b001`。把源码包放在构建目录，将 [build_blas.sh](demand_space/build_blas.sh) 复制为 `donau.sh`。
+2. 依站点要求设置 `DONAU_QUEUE`，在该目录运行 `bash benchmarks/submit.sh`。用 `djob -ll "$(cat id)"` 跟踪作业，检查 `job.log`、`build.log` 和 `lib.sha256`。构建输出包括 ARMV9SME 的 `blas/` 与仅导出四个矩阵运算符号的 `matmul.so`。
+3. 计时在构建目录下的独立子目录运行。复制所需驱动为 `donau.sh`，准备对应输入，沿用相同提交流程。提交脚本根据构建或测量任务申请资源，保存分配到的 CPU 列表。作业完成后核对日志和各批校验和。

@@ -1,14 +1,10 @@
 """Test a single orthogonal coordinate space for all observations of each row."""
 from dataclasses import replace
-import json
-from pathlib import Path
-import platform
 import random
-import sys
 
 import torch
 
-from bench import Graph, FIXED, Program, backend, cases, check, enumerate_plans, inputs, original, timed
+from bench import FIXED, Program, check, enumerate_plans, inputs, original, timed
 
 
 def coordinates(graph, data):
@@ -66,15 +62,3 @@ def trial(library, name, graph, seed):
         assert all(bool(guard.isnan().all()) for guard in method.guards)
     print(name, seed, {key: record["valid"] for key, record in records.items()}, flush=True)
     return dict(name=name, seed=seed, methods=records)
-
-
-if __name__ == "__main__":
-    torch.set_num_threads(1)
-    torch.set_num_interop_threads(1)
-    library = backend()
-    seed = int(sys.argv[1])
-    graphs = cases(platform.system())
-    graphs["cancel"] = Graph(32, 2, 512, 8, rms=True)
-    for name in ("cancel", "norm", "cross", "narrow"):
-        with Path("raw", f"{name}-{seed}.json").open("x") as output:
-            json.dump(trial(library, name, graphs[name], seed), output, indent=1, allow_nan=False)

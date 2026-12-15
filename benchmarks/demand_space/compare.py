@@ -4,7 +4,7 @@ from pathlib import Path
 from statistics import median
 import sys
 
-from report import CASES, SEEDS, VECTOR_CASES, VECTOR_SEEDS, TIMES, proportional, read, require, write
+from report import CASES, SEEDS, TIMES, uncompressed, read, require, write
 
 
 def fixtures(path):
@@ -15,8 +15,7 @@ def fixtures(path):
         hashes = tuple(row[field] for field in ("coefficients","pilot","input"))
         require(all(len(bytes.fromhex(h))==32 for h in hashes),key)
         manifest[key] = hashes
-    expected = {("vectors",s,c) for s in VECTOR_SEEDS for c in VECTOR_CASES}
-    expected.update(("base",s,c) for s in SEEDS for c in CASES)
+    expected = {("vectors",s,c) for s in SEEDS for c in CASES}
     require(set(manifest)==expected,"incomplete fixture hashes")
     return manifest
 
@@ -29,11 +28,11 @@ def compare(folder, name):
     for r in read(folder/"samples.csv"):
         if r["macs_per_row"]:
             times[key(r)][r["tag"]] = median(int(r[t]) for t in TIMES)
-    for case in sorted(VECTOR_CASES):
-        group = [(plans[case,s], times[case,s]) for s in sorted(VECTOR_SEEDS)]
+    for case in sorted(CASES):
+        group = [(plans[case,s], times[case,s]) for s in sorted(SEEDS)]
         def latency(tag):
             return median(t[tag] for p,t in group)
-        direct = [p for p in group[0][1] if proportional(case[0],p)]
+        direct = [p for p in group[0][1] if uncompressed(p)]
         base = min(direct,key=lambda p:(latency(p),p))
         fixed = min(group[0][1],key=lambda p:(latency(p),p))
         automatic = median(t[p] for p,t in group)
@@ -62,11 +61,11 @@ def counters(path, name):
         require(metadata.setdefault(event,pair)==pair,event)
         rows[key][seed] = int(r["count"])/int(r["calls"])
     require({"cycles","instructions"}<=metadata.keys(),"missing hardware counters")
-    expected = {(m,k,tag,e) for kind,m,k in VECTOR_CASES if kind=="two"
+    expected = {(m,k,tag,e) for kind,m,k in CASES if kind=="two"
                 for tag in ("b0123","d0123","s0123","v0123") for e in metadata}
     require(set(rows)==expected,"incomplete data")
     for key,values in sorted(rows.items()):
-        require(set(values)==VECTOR_SEEDS,"missing seed")
+        require(set(values)==SEEDS,"missing seed")
         yield [name,*key,*metadata[key[-1]],f"{median(values.values()):.1f}"]
 
 
@@ -77,22 +76,16 @@ def check(dest, header, rows, export):
 
 
 def main(root, export):
-    sc = root/"shenchao"
-    m4,linux = [fixtures(sc/f) for f in ("fixtures-m4.csv","fixtures-linux.csv")]
-    matches = [sum(m4[k][i]==linux[k][i] for k in m4) for i in range(3)]
-    require(matches==[50,0,0], "archived seed replay")
-    print("Matching seed regeneration hashes for weights, pilot and input:",matches)
+    fixtures(root/"fixtures.csv")
     header = ["stack","kind","m","k","chosen","best_uncompressed","best_fixed",
               "d_us","b_us","v_us","s_us","uncompressed_us","fixed_us","auto_us",
               "auto_gain","fixed_gain","auto_wins","auto_ties",
               "min_gain_vs_per_seed_uncompressed","max_gain_vs_per_seed_uncompressed"]
-    trials = [(root/"vectors","m4"),(sc/"vectors","seeded"),
-              (sc/"wheel","wheel"),(sc/"explicit","explicit")]
-    check(sc/"comparison.csv",header,[row for path,label in trials
-                                      for row in compare(path,label)],export)
+    trials = [(root/"m4","m4"),(root/"arm","arm")]
+    check(root/"comparison.csv",header,[row for path,label in trials
+                                        for row in compare(path,label)],export)
     event_header = ["stack","m","k","tag","event","type","code","median_per_call"]
-    check(sc/"counters.csv",event_header,[row for label in ("wheel","explicit")
-                                         for row in counters(sc/(label+".csv"),label)],export)
+    check(root/"counters.csv",event_header,list(counters(root/"events.csv","arm")),export)
     print("Verified expanded candidates and Linux per-call counters.")
 
 

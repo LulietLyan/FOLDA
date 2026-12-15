@@ -51,7 +51,7 @@ def counters(samples):
     return result
 
 
-def main(root, machine):
+def main(root, dest, machine):
     stress = root / ("stress" + machine)
     cases = [json.loads(line) for line in (stress / "stress.jsonl").read_text().splitlines()]
     assert [item["seed"] for item in cases] == list(range(2000, 2128))
@@ -64,7 +64,7 @@ def main(root, machine):
                               worst64=repr(max(test["errors"][0] for test in tests if test["errors"][0] is not None)),
                               worst32=repr(max(test["errors"][1] for test in tests if test["errors"][1] is not None)),
                               nonfinite=sum(test["errors"][0] is None for test in trials)))
-    write(root / f"{machine}-stress.csv", stability)
+    write(dest / f"{machine}-stress.csv", stability)
     pairs = []
     for name, group in read(stress, (887, 991, 1013, 1213, 1231)).items():
         assert all(item["valid"] for item in group)
@@ -72,28 +72,10 @@ def main(root, machine):
                         for key in ("automatic", "manual"))
         pairs.append(dict(graph=name, auto_us=median(auto), manual_us=median(manual),
                           gain=median(manual)/median(auto), wins=wins(manual, auto)))
-    write(root / f"{machine}-batch.csv", pairs)
+    write(dest / f"{machine}-batch.csv", pairs)
     primary = read(root / ("forms" + machine))
     controls = read(root / ("ctrl" + machine))
-    probes = read(root / ("diag" + machine))
-    repeated = read(root / ("repeat" + machine), (887, 991, 1013, 1213, 1231))
-    probes.update({"shared-" + key: group for key, group in repeated.items()})
-    coordinate_results = []
-    for name, group in read(root / ("qr" + machine)).items():
-        for method in group[0]["methods"]:
-            entries = [item["methods"][method] for item in group]
-            valid = sum(entry["valid"] and entry.get("post", entry)["valid"] for entry in entries)
-            errors = [test["errors"] for entry in entries for test in (entry, entry.get("post", entry))
-                      if test["errors"][0] is not None]
-            row = dict(graph=name, method=method, passed=valid,
-                       error64=repr(max((pair[0] for pair in errors), default=None)),
-                       error32=repr(max((pair[1] for pair in errors), default=None)))
-            if "ns" in entries[0]:
-                row.update(width=entries[0]["width"], setup_us=median(item["setup_ns"] for item in entries)/1000,
-                           us=median(measure(group, method, 3)) if valid == len(group) else None)
-            coordinate_results.append(row)
-    write(root / f"{machine}-coordinates.csv", coordinate_results)
-    summary, detail, validation, addresses = [], [], [], []
+    summary, detail = [], []
     for name, group in primary.items():
         first = group[0]
         auto = first["auto"]
@@ -150,28 +132,12 @@ def main(root, machine):
                 row["inductor_wins"] = wins(measure(other,"inductor",3), measure(other,"automatic",3))
             row["manual_gain"] = row["paired_manual_us"] / row["paired_automatic_us"]
         summary.append(row)
-    for name, group in probes.items():
-        if name == "cancel":
-            for key in group[0]:
-                errors = [item[key]["errors"] for item in group if item[key]["errors"][0] is not None]
-                validation.append(dict(method=key, passed=sum(item[key]["valid"] for item in group),
-                                       nonfinite=5-len(errors), worst64=max((pair[0] for pair in errors), default=None),
-                                       worst32=max((pair[1] for pair in errors), default=None)))
-            continue
-        ring, burst = (measure(group, key, 4) for key in ("ring", "burst"))
-        assert all(item["bitwise"] for item in group)
-        for key in group[0]["methods"]:
-            values = measure(group, key, 4)
-            samples = [sample for item in group for sample in item["methods"][key]["samples"]]
-            addresses.append(dict(shape=name, method=key, us=median(values),
-                                  ring_over_burst=median(ring)/median(burst), burst_wins=wins(ring, burst),
-                                  over_burst=median(values)/median(burst), paired_wins=wins(values, burst),
-                                  **(counters(samples) if samples else {})))
-    for filename, rows in (("summary", summary), ("detail", detail), ("order", addresses),
-                           ("cancellation", validation)):
-        write(root / f"{machine}-{filename}.csv", rows)
+    write(dest / f"{machine}-summary.csv", summary)
+    write(dest / f"{machine}-detail.csv", detail)
 
 
 if __name__ == "__main__":
-    for machine in sys.argv[2:] or ("M4", "Linux"):
-        main(Path(sys.argv[1]), machine)
+    source, destination = map(Path, sys.argv[1:3])
+    destination.mkdir(parents=True, exist_ok=False)
+    for machine in sys.argv[3:] or ("M4", "Linux"):
+        main(source, destination, machine)

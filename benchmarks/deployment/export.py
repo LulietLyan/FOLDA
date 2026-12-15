@@ -57,17 +57,22 @@ def save(path, rows):
 def export(root, dest):
     formal = root / "formal"
     dest.mkdir(parents=True, exist_ok=False)
-    (dest / "formal" / "profile").mkdir(parents=True)
-    (dest / "formal" / "server").mkdir()
-    save(dest / "seeds.jsonl", kernelbench(root))
-    save(dest / "formal" / "samples.jsonl", benchmark(formal))
-    save(dest / "formal" / "server" / "requests.jsonl", requests(formal))
+    kb = dest / "kernelbench"
+    qwen = dest / "qwen"
+    kb.mkdir()
+    qwen.mkdir()
+    save(kb / "seeds.jsonl", kernelbench(root))
+    save(qwen / "samples.jsonl", benchmark(formal))
+    save(qwen / "requests.jsonl", requests(formal))
+    shutil.copyfile(root / "platforms.pdf", dest / "platforms.pdf")
     for name in ("level2.csv", "level2-groups.csv", "level2-failures.csv", "native-controls.csv",
-                 "kernelbench-source.json", "platforms.pdf"):
-        shutil.copyfile(root / name, dest / name)
+                 "kernelbench-source.json"):
+        shutil.copyfile(root / name, kb / name)
     for name in ("benchmark.csv", "latency.csv", "profile.csv", "layers.csv", "validation.csv",
-                 "process.csv", "profile/4-128.csv", "profile/4-512.csv"):
-        shutil.copyfile(formal / name, dest / "formal" / name)
+                 "process.csv"):
+        shutil.copyfile(formal / name, qwen / name)
+    for name in ("4-128.csv", "4-512.csv"):
+        shutil.copyfile(formal / "profile" / name, qwen / ("profile-" + name))
 
 
 if __name__ == "__main__":

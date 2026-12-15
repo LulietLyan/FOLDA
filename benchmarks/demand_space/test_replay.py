@@ -37,7 +37,7 @@ class ReplayTest(unittest.TestCase):
             actual = load_inputs(folder,gm,seed,case)
             self.assertTrue(torch.equal(actual,data))
             with patch.dict(os.environ,{"FOLDA_FIXTURES":tmp}):
-                result = bench(case,seed,True)
+                result = bench(case,seed)
                 self.assertEqual(len(result["candidates"]),45)
                 self.assertEqual(len(result["rounds"]),18)
             paths[1].write_bytes(paths[0].read_bytes())

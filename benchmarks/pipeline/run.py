@@ -12,10 +12,9 @@ from time import perf_counter_ns as now
 import torch
 
 root = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(root / "compiler"), str(root / "benchmarks/wave")]
+sys.path.insert(0, str(root / "compiler"))
 from folda.pipeline import Piece, solve, materialize
 from folda.intervals import visible
-from portable import inputs
 
 SEEDS = [16001, 16033, 16057, 16091, 16127]
 CASES = [(128, 4, 128, 128, 0), (512, 4, 512, 128, 0), (352, 1024, 64)]
@@ -53,8 +52,15 @@ def counters(methods, rng):
 
 def data_for(shape, seed):
     if len(shape) == 3:
-        data, _, truth = inputs(shape, seed)
-        x, gain, w = data
+        torch.manual_seed(seed + shape[0]*1000 + sum(shape))
+        rows, width, columns = shape
+        x = torch.randn(rows, width)
+        gain = torch.rand(width) + 0.5
+        w = torch.randn(width, 3*columns) / math.sqrt(width)
+        data = (x, gain, w)
+        values = x.double()
+        norm = values * torch.rsqrt(values.square().mean(1, keepdim=True)+1e-6) * gain.double()
+        truth = norm @ w.double()
         ref = (x * torch.rsqrt(x.square().mean(1, keepdim=True)+1e-6) * gain) @ w
         return data, None, (ref, truth)
     n = shape[0]

@@ -98,5 +98,5 @@ M4 上沿用[上游协议](../deployment/README.md)，原模型的 398 个权重
 
 1. 仓库根目录运行 `python3 -B benchmarks/pipeline/report.py results/pipeline`，用公开样本复核表格、地址合法性及检查点误差。完整数值计算需要原始模型和参考分数。
 2. 在 M4 准备已经核验的 [deployment](../deployment/README.md) 运行目录。另建空目录，指定 `PYTHON` 为能运行 PyTorch 的绝对解释器路径，运行 `bash /path/to/FOLDA/benchmarks/pipeline/model.sh /path/to/baseline`。仅使用可信的本地代码、校准表和构建配置。脚本复制上游源码到独立目录，依赖固定提交。批量脚本整理自本次分步执行的命令。默认使用新机的校准结果。若需复用本轮实际编入的指令表，将 `FOLDA_PLAN` 指向仓库 `results/pipeline/frozen.json` 的绝对路径。
-3. 在深超按[既有 Donau 协议](../wave/portable.md)准备 OpenBLAS 与站点工具链。两个空目录各放 `compiler/`、`benchmarks/wave/`、`benchmarks/pipeline/`、捕获的 `inputs/` 与 `inputs.sha256`。将 `benchmarks/pipeline/run.sh` 复制为 `donau.sh`。第二个作业在脚本开头设置 `export FOLDA_TIGHT=1`。指定获准队列，分别运行 `bash benchmarks/wave/submit.sh`，等待作业结束并检查 `all.sha256`。不在登录节点计算。
+3. 在深超按[既有 Donau 协议](../README.md)准备 OpenBLAS 与站点工具链。两个空目录各放 `compiler/`、`benchmarks/`、捕获的 `inputs/` 与 `inputs.sha256`。将 `benchmarks/pipeline/run.sh` 复制为 `donau.sh`。第二个作业在脚本开头设置 `export FOLDA_TIGHT=1`。指定获准队列，分别运行 `bash benchmarks/submit.sh`，等待作业结束并检查 `all.sha256`。不在登录节点计算。
 4. 本地归档根下按 `m4/`、`linux/`、`m496/`、`linux96/` 保存各自的 `raw/`、`native.s`、`native.so`、`all.sha256`。另存 `checks/` 和 `http/`，并保留同级 `../deployment/formal/` 的参考记录。存在 `clean96/` 或 `http_clean/` 时分别采用完整的 M4 紧预算复验或第二轮请求复验。运行 `python3 -B benchmarks/pipeline/report.py 新目录 归档根目录`。模型、原始张量、语料和机器日志留在本地。

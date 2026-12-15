@@ -34,25 +34,21 @@ def load_inputs(folder, gm, seed, case):
 
 
 def main(save=None):
-    from run import CASES, VECTOR_CASES, Readouts, fx
+    from run import CASES, Readouts, fx
     out = csv.writer(sys.stdout, lineterminator="\n")
     out.writerow(["suite","seed","kind","m","k","coefficients","pilot","input"])
-    for suite, seeds, cases in (
-        ("base", [16519,16573,16603,16649,16703], CASES),
-        ("vectors", [17207,17231,17257,17299,17321], VECTOR_CASES),
-    ):
-        for seed in seeds:
-            for kind,m,k in cases:
-                torch.manual_seed(seed)
-                gm = fx.symbolic_trace(Readouts(k,kind).eval())
-                pilot,x = torch.randn(2,m,k)
-                state = [v for _,v in sorted(gm.state_dict().items())]
-                out.writerow([suite,seed,kind,m,k,digest(state),digest([pilot]),digest([x])])
-                if save and suite=="vectors":
-                    for t in (pilot,x):
-                        path = save/(digest([t])+".f32")
-                        if not path.exists():
-                            path.write_bytes(t.numpy().tobytes())
+    for seed in (17207,17231,17257,17299,17321):
+        for kind,m,k in CASES:
+            torch.manual_seed(seed)
+            gm = fx.symbolic_trace(Readouts(k,kind).eval())
+            pilot,x = torch.randn(2,m,k)
+            state = [v for _,v in sorted(gm.state_dict().items())]
+            out.writerow(["vectors",seed,kind,m,k,digest(state),digest([pilot]),digest([x])])
+            if save:
+                for t in (pilot,x):
+                    path = save/(digest([t])+".f32")
+                    if not path.exists():
+                        path.write_bytes(t.numpy().tobytes())
 
 
 if __name__=="__main__":

@@ -48,7 +48,7 @@ def install(folder, project, data):
     if text.count(target)!=1:
         raise ValueError("unexpected graph source")
     (src/"schedules.inc").write_text(emit(data))
-    for f in ("benchmarks/pipeline/ggml.cpp","benchmarks/wave/portable.cpp","compiler/folda/row_queue.h"):
+    for f in ("benchmarks/pipeline/ggml.cpp","benchmarks/pipeline/portable.cpp","compiler/folda/row_queue.h"):
         dest = src / ("folda/row_queue.h" if f.endswith(".h") else Path(f).name)
         dest.parent.mkdir(exist_ok=True)
         shutil.copyfile(project/f, dest)

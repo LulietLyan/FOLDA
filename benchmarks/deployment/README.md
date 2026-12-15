@@ -49,7 +49,6 @@ curl -fLsS https://codeload.github.com/ggml-org/llama.cpp/tar.gz/0da2b846c5ab3a0
 bash build.sh
 curl -fLsS 'https://huggingface.co/api/models/Qwen/Qwen3-4B/revision/1cfa9a7208912126459214e8b04321603b3df60c?blobs=true' -o qwen-4B.json
 "$PYTHON" -B qwen.py qwen-4B.json qwen huggingface.co
-"$PYTHON" -B "$FOLDA/benchmarks/indexed/fetch.py" output/trained wiki
 mkdir -p output/qwen-config
 cp qwen/tokenizer.json output/qwen-config/
 "$PYTHON" -B requests_wiki.py
@@ -68,3 +67,6 @@ python -B benchmarks/deployment/audit.py experiments/deployment
 python -B benchmarks/deployment/summarize.py experiments/deployment/formal
 python -B -m unittest discover -s benchmarks/deployment -p 'test_*.py'
 ```
+
+
+原始快照包含 `rerun/level2/` 和 `formal/`。重算逐题统计使用仓库中的汇总程序。若额外核验原始源码包，优先读取实验的 `rerun/folda-stage/`。已清理该副本时，核验程序从本地 Git 提交 `69e97cf` 读取原始源码，需保留相应历史。用 `python -B benchmarks/deployment/export.py experiments/deployment output/baseline` 导出到新目录，`kernelbench/` 与 `qwen/` 分别存放两套结果。

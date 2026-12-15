@@ -14,7 +14,7 @@ META = {"CreationDate":None,"ModDate":None}
 
 
 def data(root,name):
-    with (root/(name+".csv")).open(encoding="utf8") as f:
+    with (root/"data"/(name+".csv")).open(encoding="utf8") as f:
         return list(csv.DictReader(f))
 
 

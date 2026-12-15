@@ -3,15 +3,27 @@ from pathlib import Path
 import json
 import random
 import hashlib
+import subprocess
 import pyarrow.parquet as pq
 from tokenizers import Tokenizer
 
 
 def prepare(root, dest):
+    meta = {
+        "url": "https://huggingface.co/datasets/Salesforce/wikitext/resolve/"
+               "b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1/test-00000-of-00001.parquet",
+        "size": 732610,
+        "sha256": "5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91",
+    }
+    text_file = root / "wikitext-test.parquet"
+    root.mkdir(parents=True, exist_ok=True)
+    data = text_file.read_bytes() if text_file.exists() else subprocess.check_output(
+        ["curl", "-fsSL", "--retry", "2", "--max-time", "240", meta["url"]])
+    if len(data) != meta["size"] or hashlib.sha256(data).hexdigest() != meta["sha256"]:
+        raise ValueError("unexpected WikiText-2 test data")
+    if not text_file.exists():
+        text_file.write_bytes(data)
     dest.mkdir(parents=True,exist_ok=False)
-    text_file = next((root/"trained"/"wiki").glob("*.parquet"))
-    meta = json.loads((text_file.parent/"sources.json").read_text())[0]
-    assert hashlib.sha256(text_file.read_bytes()).hexdigest()==meta["sha256"]
     vocab = root/"qwen-config"/"tokenizer.json"
     assert hashlib.sha256(vocab.read_bytes()).hexdigest()=="aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
     tok = Tokenizer.from_file(str(vocab))

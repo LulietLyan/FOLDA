@@ -14,7 +14,7 @@ if [[ $(uname) == Darwin ]]; then
     clang++ --version
     shasum -a 256 -c inputs.sha256
     set -x
-    clang++ "${flags[@]}" -mcpu=apple-m4 -DFOLDA_VDSP -S benchmarks/wave/portable.cpp -o native.s
+    clang++ "${flags[@]}" -mcpu=apple-m4 -DFOLDA_VDSP -S benchmarks/pipeline/portable.cpp -o native.s
     clang++ -mcpu=apple-m4 -dynamiclib native.s -framework Accelerate -o native.so
     otool -L native.so
 else
@@ -30,7 +30,7 @@ else
     sha256sum "$prefix/lib/libopenblas.so"
     grep -qw sme /proc/cpuinfo
     set -x
-    "$CXX" "${flags[@]}" -I"$prefix/include" -march=armv9-a+sve2 -S benchmarks/wave/portable.cpp -o native.s
+    "$CXX" "${flags[@]}" -I"$prefix/include" -march=armv9-a+sve2 -S benchmarks/pipeline/portable.cpp -o native.s
     "$CXX" -pthread -march=armv9-a+sve2 -shared native.s -L"$prefix/lib" -lopenblas -o native.so
     "$CXX" -O3 -fPIC -shared benchmarks/pipeline/counters.cpp -o events.so
     ldd native.so

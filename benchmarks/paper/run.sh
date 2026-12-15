@@ -17,7 +17,7 @@ export CPATH="$OMP_PREFIX/include" LIBRARY_PATH="$OMP_PREFIX/lib"
 export TORCH_LOGS=output_code TORCH_LOGS_OUT="$PWD/inductor.log"
 shasum -a 256 -c inputs.sha256
 clang++ -O3 -std=c++20 -mcpu=apple-m4 -mllvm -prefetch-distance=0 -Icompiler \
-    -S benchmarks/gqa/bridge.cpp -o bridge.s
+    -S benchmarks/paper/bridge.cpp -o bridge.s
 clang++ -mcpu=apple-m4 -dynamiclib bridge.s -framework Accelerate -o bridge.dylib
 otool -L bridge.dylib
 for suite in readouts gqa; do
@@ -28,7 +28,7 @@ for suite in readouts gqa; do
         "$py" -Bu benchmarks/paper/measure.py "$suite" "$seed" 2>>compiler.log
     done
 done
-shasum -a 256 compiler/folda/*.{py,h} benchmarks/gqa/{bridge.cpp,bench.py} \
+shasum -a 256 compiler/folda/*.{py,h} benchmarks/paper/{bridge.cpp,gqa.py} \
    benchmarks/paper/{measure.py,protocol.py,run.sh} raw/*.json bridge.s bridge.dylib > run.sha256
 date
 echo done

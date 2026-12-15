@@ -191,6 +191,8 @@ def main(dest, archive=None):
     source = [(archive/"m4/raw",None)] if write else None
     data = collect(dest/"main.jsonl",source,lambda r:(r["name"],r["seed"]))
     performance(data,dest,write)
+    plans = [data[name, seed]["plans"]["folda"] for name in MAIN for seed in SEEDS]
+    print("Single-group FOLDA choices in main table:", sum(len(p) == 1 for p in plans), "of", len(plans))
     sources = [(archive/"cross-m4/transfer","m4"),(archive/"cross-linux/transfer","shenchao")] if write else None
     records = collect(dest/"devices.jsonl",sources,lambda r:(r["platform"],tuple(r["case"]),r["seed"]))
     transfer(records,dest,write)

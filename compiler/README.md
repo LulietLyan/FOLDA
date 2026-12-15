@@ -1,6 +1,6 @@
 # FOLDA 编译器设计
 
-FOLDA 从算子描述生成 Arm CPU 代码。当前支持 FP32 SwiGLU、通用矩阵乘法、RMSNorm 加投影和单头因果注意力。目标是在保持数值语义的前提下缩短完整前馈层的执行时间。工作名中的 Lowering 指将高层算子逐步转换为具体的循环、访存和机器指令。
+FOLDA 的多消费者研究从冻结的 PyTorch FX 计算图推导共享线性表示。独立的 JSON 入口为矩阵乘法、SwiGLU、RMSNorm 加投影和因果注意力生成 Arm CPU 代码。
 
 ## 代码入口
 
@@ -8,13 +8,11 @@ FOLDA 从算子描述生成 Arm CPU 代码。当前支持 FP32 SwiGLU、通用�
 |---|---|---|
 | JSON 描述如何生成原生程序 | [入口](folda/__main__.py) · [Arm 后端](arm_cpu/backend.py) | [示例](../examples/) |
 | FX 图如何匹配和替换投影 | [消费者分析](folda/consumer.py) · [图替换](folda/torch_cpu.py) | [KernelBench](../benchmarks/kernelbench/README.md) |
-| 多个读者至少需要几个线性读数 | [逆向传播](folda/demand.py) · [精确消元](folda/demand_space.py) · [分组](folda/demand_groups.py) | [证明](../benchmarks/demand_space/theory.md) · [测试](test_demand_space.py) |
-| 同一图怎样在不同设备选择执行方式 | [按形状和秩缓存的选择器](folda/readout_tuning.py) | [M4 与深超交叉复测](../benchmarks/paper/transfer.md) |
-| 何时能消除或缩小中间投影 | [识别](folda/form_graph.py) · [候选与求解](folda/forms.py) | [跨平台实验](../benchmarks/forms/README.md) |
-| 计算坐标如何影响浮点误差 | [坐标变换](folda/conditioning.py) | [压力测试](../benchmarks/conditioning/README.md) |
-| 离散索引的哪些贡献可以预计算 | [图分析](folda/indexed_graph.py) · [表示](folda/indexed.py) | [编码器](../benchmarks/indexed/README.md) |
+| 怎样改写归一化投影 | [识别](folda/form_graph.py) · [候选](folda/forms.py) | [补充实验](../benchmarks/forms/README.md) |
+| 多个读者至少需要几个线性读数 | [逆向传播](folda/demand.py) · [精确消元](folda/demand_space.py) · [分组](folda/demand_groups.py) | [证明](../paper/theory.md) · [测试](test_demand_space.py) |
+| 同一图怎样在不同设备选择执行方式 | [按形状和秩缓存的选择器](folda/readout_tuning.py) | [M4 与深超交叉复测](../paper/transfer.md) |
 | 怎样联合选择分块、执行重叠和地址 | [区间动态规划](folda/pipeline.py) · [穷举核对](test_pipeline.py) | [Qwen3-4B 实机接入](../benchmarks/pipeline/README.md) |
-| 已分块任务何时可执行、何时能复用存储 | [行图](folda/row_graph.py) · [调度](folda/wave.py) · [队列](folda/row_queue.h) | [协作等待](../benchmarks/wave/portable.md) |
+| 已分块任务何时可执行、何时能复用存储 | [行图](folda/row_graph.py) · [调度](folda/wave.py) · [队列](folda/row_queue.h) | [协作等待](../benchmarks/pipeline/README.md) |
 
 这些研究入口分别由对应驱动调用。JSON 入口不会自动运行所有实验变换。原版 llama.cpp 部署测量保留在[评测目录](../benchmarks/deployment/README.md)。
 
@@ -76,7 +74,7 @@ python3 -B compiler/test_operators.py
 
 [实验性调度器](folda/wave.py)接受分块任务图，按依赖和消费延迟产生合法顺序，插入异步等待，检查独占更新并生成临时区的字节偏移。按块号、依赖深度和输入次序确定同轮任务的先后。通过现有的[生命周期分析](folda/lifetime.py)计算存活区间，再比较按空隙分配与先分槽后定容量的方案。[图构造](folda/row_graph.py)覆盖 RMSNorm 多路投影和分组查询注意力，实际资源、布局和任务语义仍由各前端声明。该路径与 JSON 和 FX 独立，使用可信静态计划。
 
-[实机实验和复算](../benchmarks/wave/README.md)固定算术顺序，比较提前提交、立即等待、不同地址和固定分块。可在任意主机运行以下示例。将提前量改成零，可以看到两块归一化结果共用一块地址。
+可在任意主机运行以下示例。将提前量改成零，可以看到两块归一化结果共用一块地址。
 
 ```python
 # PYTHONPATH=compiler
@@ -85,13 +83,6 @@ plan, steps = projections(128, 4096, 3, 64, vector=True, ahead=1)
 print(plan.peak, plan.extent)  # 2097152 2097152
 print(steps[:3])              # 两次提交，随后等待第一块
 ```
-
-## 下一步的编译流程
-
-1. **图和语义。** 将专用描述扩展为带形状、类型、步长、别名和使用者信息的算子图。先识别同一输入的两个投影和唯一的逐元素消费者。若任一中间结果有其他使用者，须保留其值或放弃改写。
-2. **完善底层表示。** 用显式索引映射描述中间结果的逻辑坐标和物理位置。对每次变换检查依赖、别名和边界，再比较原生代码与库调用的速度。
-3. **以速度选择计划。** 同一输入和精度下，优先降低完整算子延迟。吞吐型任务按相同并发度比较单位时间处理的词元数。关注有效向量宽度、重复权重读取、指令并行、启动和同步成本。仅在真实设备限制下用空间排除不可行计划。
-4. **跨设备检验。** 根据实际指令支持分别生成 NEON、SVE 和 SME 路径。NEON 是普通向量扩展，SVE 是可伸缩向量扩展，SME 是可伸缩矩阵扩展。分别验证 Armv8 和 Armv9，避免直接套用 M4 上的选择。
 
 ## 已实现的投影改写
 
@@ -118,4 +109,4 @@ PYTHONPATH=compiler python3 -B -m folda examples/swiglu.json /tmp/arm-projection
 
 对每个特征求和或均值，从一行系数开始反向传播。乘静态向量时系数逐项相乘，加常数时累计偏置，同一值被多次使用时将系数相加。于是 R 个观测量对 N 个输出特征的依赖可表示为矩阵 A 和偏置 c。对于投影权重 W 和偏置 b，离线形成 AW 和 Ab+c。推理保留 R 个输出以及归约之后的原图。若有分支仍需完整输出，或在归约前遇到非线性、动态权重、未知操作，放弃整段变换。实现仅接受首个合格的 nn.Linear 子图。该代数关系在实数上成立，有限精度的误差必须通过工作负载校验。测试需另装 PyTorch。
 
-[实验协议和边界](../benchmarks/linux/README.md#additional-compiler-comparisons)
+[实验协议和边界](../paper/README.md) · [共享表示与恢复](../paper/theory.md)
