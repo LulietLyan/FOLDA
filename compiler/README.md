@@ -8,6 +8,7 @@ FOLDA 从算子描述生成 Arm CPU 代码。当前支持 FP32 SwiGLU、通用�
 |---|---|---|
 | JSON 描述如何生成原生程序 | [入口](folda/__main__.py) · [Arm 后端](arm_cpu/backend.py) | [示例](../examples/) |
 | FX 图如何匹配和替换投影 | [消费者分析](folda/consumer.py) · [图替换](folda/torch_cpu.py) | [KernelBench](../benchmarks/kernelbench/README.md) |
+| 多个读者至少需要几个线性读数 | [逆向传播](folda/demand.py) · [精确消元](folda/demand_space.py) · [分组](folda/demand_groups.py) | [证明](../benchmarks/demand_space/theory.md) · [测试](test_demand_space.py) |
 | 何时能消除或缩小中间投影 | [识别](folda/form_graph.py) · [候选与求解](folda/forms.py) | [跨平台实验](../benchmarks/forms/README.md) |
 | 计算坐标如何影响浮点误差 | [坐标变换](folda/conditioning.py) | [压力测试](../benchmarks/conditioning/README.md) |
 | 离散索引的哪些贡献可以预计算 | [图分析](folda/indexed_graph.py) · [表示](folda/indexed.py) | [编码器](../benchmarks/indexed/README.md) |

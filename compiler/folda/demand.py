@@ -122,7 +122,7 @@ class Statistics(nn.Module):
         self.keep = keep
         self.native = native
 
-    def forward(self, x):
+    def _check_input(self, x):
         k = self.packed.size(1) - 1
         if (torch.is_grad_enabled() or self.training or x.ndim != 2 or x.size(1) != k
                 or not 0 < x.size(0)*k < 2**31 or x.device.type != "cpu"
@@ -130,6 +130,10 @@ class Statistics(nn.Module):
                 or self.packed.dtype != torch.double or self.packed.device.type != "cpu"
                 or not self.packed.is_contiguous()):
             raise ValueError("requires contiguous FP32 CPU inference and FP64 coefficients")
+
+    def forward(self, x):
+        self._check_input(x)
+        k = self.packed.size(1) - 1
         out = []
         for keep, p in zip(self.keep, self.packed):
             if self.native is None:

@@ -13,8 +13,15 @@ python3 -B results/verify.py
 | KernelBench | 从 237 份种子计时和误差重建 100 题主表、分组、失败和 SME 对照 | 实际输出张量、编译日志、汇编、前一批次的 `prior_*` 字段 |
 | Qwen3-4B | 从每轮耗时、流式事件和逐层记录重建吞吐、延迟、各层与分段表。检查 4 个检查点的最大误差 | 逐元素权重、原始词表分数、进程资源日志 |
 | 中间表示 | 从合格候选明细核对原图、最佳、自动选择的耗时和比值 | 每轮运行顺序、编译器运行日志和性能计数器原始读数 |
+| 多消费者需求空间 | 核对两轮全部计时样本、校准目标、最小维度优先与最优候选 | 原始张量、权重、逐组校准样本、计时前后输出 |
 | TorchInductor 九题对照 | 从进程耗时与双参考误差核对合格集合和速度比 | 首次编译、各轮计时与原生代码 |
 | 其他对照 | 保留逐方法或逐组结果，见下方各节 | `verify.py` 未重建这些历史批次 |
+
+## 多消费者需求空间
+
+[方法与解释](../benchmarks/demand_space/README.md) · [首轮计时](demand_space/samples.csv) · [首轮选择](demand_space/choices.csv) · [首轮汇总](demand_space/summary.csv) · [逐方向实验计时](demand_space/vectors/samples.csv) · [逐方向实验选择](demand_space/vectors/choices.csv) · [逐方向实验汇总](demand_space/vectors/summary.csv)
+
+每行样本包含一个种子与方案的 15 次完整前向耗时，单位为纳秒。汇总表以微秒报告中位数，准备和搜索时间为毫秒。标签中的数字表示读者编号，组间用加号分隔。权重和输入张量未随仓库发布。[投影子矩阵](demand_space/weights.csv)和[注意力前缀](demand_space/attention.csv)的指纹用于在相同数据上重新检验。
 
 ## KernelBench Level 2
 

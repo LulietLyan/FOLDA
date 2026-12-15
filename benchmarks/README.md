@@ -14,6 +14,7 @@
 
 | 研究问题 | 入口 | 主要对照 |
 |---|---|---|
+| 最小线性表示是否值得执行 | [多消费者需求空间](demand_space/README.md) | 成比例合并、先选维度再调度、自动分组、Qwen3-4B 精确秩 |
 | 多个消费者共同需要哪些中间值 | [forms](forms/README.md) | 原图、枚举最佳、自动选择、手写和 TorchInductor |
 | 改写计算坐标后能否控制误差 | [conditioning](conditioning/README.md) | 显式投影、坐标变换、校准与抵消输入 |
 | 输入为离散索引时能预先计算哪些贡献 | [indexed](indexed/README.md) | 直接执行、部分表、完整表与整段编码器 |

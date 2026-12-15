@@ -143,6 +143,9 @@ def forms(platform):
 
 
 if __name__ == "__main__":
+    for folder in ("demand_space", "demand_space/vectors"):
+        subprocess.run([sys.executable, "-B", str(BENCH/"demand_space"/"report.py"),
+                        str(ROOT/folder)], check=True)
     with TemporaryDirectory() as tmp:
         kernelbench(Path(tmp) / "level2")
         qwen(Path(tmp) / "qwen")
