@@ -2,6 +2,7 @@
 from pathlib import Path
 import copy
 import json
+import os
 import random
 from statistics import median
 import sys
@@ -54,12 +55,20 @@ def check(values, refs):
     return worst
 
 
+def sample(gm, seed, case, vector_plans):
+    if vector_plans and os.getenv("FOLDA_FIXTURES"):
+        from fixtures import load_inputs
+        return load_inputs(Path(os.environ["FOLDA_FIXTURES"]),gm,seed,case)
+    _,m,k = case
+    return torch.randn(2,m,k)
+
+
 def bench(case,seed,vector_plans=False):
     kind,m,k=case
     torch.manual_seed(seed)
     rng = random.Random(seed)
     gm = fx.symbolic_trace(Readouts(k,kind).eval())
-    pilot, x = torch.randn(2,m,k)
+    pilot, x = sample(gm,seed,case,vector_plans)
     truth = gm(x), copy.deepcopy(gm).double()(x.double())
     t = now()
     graph = compile_demands(gm)
@@ -112,13 +121,13 @@ def bench(case,seed,vector_plans=False):
     rounds = []
     for _ in range(WARM+15):
         rng.shuffle(names)
-        sample = {}
+        timing = {}
         for name in names:
             fn = bind(name)
             start = now()
             fn(x)
-            sample[name] = now()-start
-        rounds.append(sample)
+            timing[name] = now()-start
+        rounds.append(timing)
     post = {name:check(bind(name)(x),truth) for name in names}
     return dict(case=case,rank=search.space.width,seed=seed,setup_ns=setup,prepare_ns=prep,
                 search_ns=mac_ns,calibrate_ns=calibration,mac=tag(mac_plan),auto=tag(timed_plan),

@@ -12,7 +12,7 @@ FOLDA 是面向 Arm CPU 的融合算子研究编译器。它研究的核心问�
 | llama.cpp，Qwen3-4B，Apple M4 | 实验路径已接入全部 36 层的输入处理。512 词元输入、生成 16 词元时，上游完整请求为 **7.031 s**，联合调度为 **5.959 s**，同后端固定同步分块为 **5.896 s**。 |
 | 合成融合图，Apple M4 与 Linux Arm | 归一化投影的自动方案相对同一矩阵库执行的原图分别加速 **5.12×** 和 **6.40×**。窄投影在两机上都略慢。两平台使用不同形状。 |
 
-**多消费者需求分析。** [两轮 M4 实验](benchmarks/demand_space/README.md)显示，当四个读出只依赖两个独立方向时，先计算两个方向再恢复四路输出，在两个较大合成图上比最佳未压缩候选快 1.25×、1.23×。分阶段选择也达到相同结果。Qwen3-4B 首层实测的一组固定键值中，对任意查询恢复单头注意力输出，从第 129 个词元起需要全部 128 个线性方向。[数学证明](benchmarks/demand_space/theory.md) · [与 TASO、Mirage、Prism 的对照](benchmarks/demand_space/related.md)
+**多消费者需求分析。** 当四个读出只依赖两个独立方向时，先读两个方向再恢复四路输出，在两个较大合成图上相对最佳未压缩候选的加速比分别为 [M4 的 1.25×、1.23×](benchmarks/demand_space/README.md) 和[深超采用 OpenBLAS 0.3.34 时的 1.13×、1.12×](benchmarks/demand_space/shenchao.md)。结果依赖数学库和执行方式，分阶段选择也达到相同结果。Qwen3-4B 首层实测的一组固定键值中，对任意查询恢复单头注意力输出，从第 129 个词元起需要全部 128 个线性方向。[数学证明](benchmarks/demand_space/theory.md) · [与 TASO、Mirage、Prism 的对照](benchmarks/demand_space/related.md)
 
 ## 快速开始
 

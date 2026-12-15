@@ -143,9 +143,13 @@ def forms(platform):
 
 
 if __name__ == "__main__":
-    for folder in ("demand_space", "demand_space/vectors"):
+    for folder in ("demand_space", "demand_space/vectors", "demand_space/shenchao/base",
+                   "demand_space/shenchao/vectors", "demand_space/shenchao/wheel",
+                   "demand_space/shenchao/explicit"):
         subprocess.run([sys.executable, "-B", str(BENCH/"demand_space"/"report.py"),
                         str(ROOT/folder)], check=True)
+    subprocess.run([sys.executable, "-B", str(BENCH/"demand_space"/"compare.py"),
+                    str(ROOT/"demand_space")], check=True)
     with TemporaryDirectory() as tmp:
         kernelbench(Path(tmp) / "level2")
         qwen(Path(tmp) / "qwen")

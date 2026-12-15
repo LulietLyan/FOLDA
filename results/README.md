@@ -23,6 +23,12 @@ python3 -B results/verify.py
 
 每行样本包含一个种子与方案的 15 次完整前向耗时，单位为纳秒。汇总表以微秒报告中位数，准备和搜索时间为毫秒。标签中的数字表示读者编号，组间用加号分隔。权重和输入张量未随仓库发布。[投影子矩阵](demand_space/weights.csv)和[注意力前缀](demand_space/attention.csv)的指纹用于在相同数据上重新检验。
 
+### 深超复测
+
+[实验报告](../benchmarks/demand_space/shenchao.md) · [跨平台对照](demand_space/shenchao/comparison.csv) · [计数器](demand_space/shenchao/counters.csv) · [复算脚本](../benchmarks/demand_space/compare.py)
+
+[初筛](demand_space/shenchao/base/summary.csv)和[逐方向候选](demand_space/shenchao/vectors/summary.csv)使用 Linux 原生随机数。后续两次复测使用 M4 环境复建的相同输入，分别调用 [OpenBLAS 0.3.34](demand_space/shenchao/explicit/summary.csv) 和 [PyTorch 自带的 0.3.29](demand_space/shenchao/wheel/summary.csv)。各目录都保留独立种子、完整候选、选择开销和校验误差。
+
 ## KernelBench Level 2
 
 [版本与源码哈希](deployment/kernelbench-source.json) · [任务清单](../benchmarks/kernelbench/catalog.json) · [各轮记录](deployment/seeds.jsonl) · [汇总代码](../benchmarks/kernelbench/summarize.py)
