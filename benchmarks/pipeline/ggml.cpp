@@ -5,7 +5,7 @@
 #include <cstring>
 #include <memory>
 #include <vector>
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(FOLDA_NATIVE)
 #define FOLDA_VDSP
 #endif
 #include "portable.cpp"
@@ -46,10 +46,10 @@ void forward(ggml_tensor *dst, int ith, int nth, void *opaque) {
     if (plan.async && !s.worker) s.worker.reset(new RowQueue(8));
     s.q.resize(4*n*128); s.k.resize(n*128); s.v.resize(n*128); s.y.resize(4*n*128);
     s.limits.resize(4*n); s.work.resize(plan.extent/4); s.scale.resize(4*n);
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(FOLDA_NATIVE)
     auto old=BLASGetThreading();
     BLASSetThreading(BLAS_THREADING_SINGLE_THREADED);
-#else
+#elif !defined(FOLDA_NATIVE)
     // A private, statically linked BLAS instance for concurrent KV groups.
     // Do not change the process-wide state of the upstream BLAS backend.
     static const bool single=[] {
@@ -75,7 +75,7 @@ void forward(ggml_tensor *dst, int ith, int nth, void *opaque) {
             std::memcpy((char *)dst->data+(4*group+h)*dst->nb[2]+i*dst->nb[1],
                         s.y.data()+(4*i+h)*128,512);
     }
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(FOLDA_NATIVE)
     BLASSetThreading(old);
 #endif
 }

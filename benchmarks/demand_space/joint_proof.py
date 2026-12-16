@@ -37,6 +37,10 @@ def compare(r,engines,surface):
         fn,meta = compile_joint(gm,x,engines=engines,surface=surface)
         assert fn is not gm and meta["status"]=="validated" and label(meta["plan"])==record["plan"]
         record["check"] = [meta["fp32"],meta["fp64"]]
+        if r.get("portable"):
+            fn,meta = compile_joint(gm,x,engines=engines,surface=surface,native_only=True)
+            assert fn is not gm and meta["status"]=="validated" and label(meta["plan"])==r["plans"]["native"]
+            record["native_check"] = [meta["fp32"],meta["fp64"]]
     return record
 
 

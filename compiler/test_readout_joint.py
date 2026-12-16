@@ -61,6 +61,30 @@ class SolverTest(unittest.TestCase):
         surface = SimpleNamespace(signature=engines.signature(),prices=lambda m,k,q,w:cost(q,w))
         return Planner(search,torch.zeros(4,2),engines,surface)
 
+    def test_native_prices(self):
+        from folda.readout_joint import Planner
+        with torch.inference_mode():
+            base = self.planner(lambda q,w:{"mm":1,"mv":2,"neon1":10})
+            base.engines.native["neon1"] = object()
+            costs = SimpleNamespace(signature=base.engines.signature(),
+                                    prices=lambda m,k,q,w:base.prices(q,w))
+            p = Planner(base.search,torch.zeros(4,2),base.engines,costs,native_only=True)
+            self.assertEqual(p.prices(4,2),{"neon1":10})
+            self.assertEqual(p.certified()[0],10)
+            with self.assertRaises(ValueError):
+                p.build(base.solve()[1])
+
+    def test_prepare_no_blas(self):
+        from folda.demand import prepare
+        with torch.inference_mode():
+            for bias in (False,True):
+                layer = torch.nn.Linear(19,275,bias)
+                coeff = torch.randn(6,275,dtype=torch.double)
+                offset = torch.randn(6,dtype=torch.double)
+                expected = prepare(layer,coeff,offset.clone())
+                native = prepare(layer,coeff,offset.clone(),no_blas=True)
+                torch.testing.assert_close(expected,native,rtol=1e-12,atol=1e-12)
+
     def test_noncontiguous_best(self):
         with torch.inference_mode():
             planner = self.planner(lambda q,w:{"mm":1 if (q,w)==(2,1) else 10})
@@ -105,6 +129,8 @@ class SolverTest(unittest.TestCase):
             gm = torch.fx.symbolic_trace(Affine().eval())
             engines = Engines("test")
             surface = SimpleNamespace(signature=engines.signature(),prices=lambda m,k,q,w:{"mm":10})
+            _,status = compile_joint(gm,x,engines=engines,surface=surface,native_only=True)
+            self.assertEqual(status["status"],"native_unavailable")
             fn,meta = compile_joint(gm,x,engines=engines,surface=surface)
             self.assertIs(fn,gm)
             self.assertEqual(meta["status"],"rejected")

@@ -1,5 +1,6 @@
 """Joint optimizer evaluation on full FX forwards. No timings feed the solver."""
 import copy
+import os
 from hashlib import sha256
 import json
 from random import Random
@@ -46,9 +47,18 @@ def fixture(name,seed):
                 setattr(model,f"v{i}",v)
             else:
                 model.register_buffer(f"v{i}",v)
-    pilot,x = torch.randn(2,m,k)
+    portable = os.environ.get("FOLDA_PAIRED")=="1"
+    if portable:
+        import numpy as np
+        rng = np.random.Generator(np.random.PCG64(seed))
+        # Use only integer draws and exact power-of-two scaling. Normal
+        # samplers can depend on the host implementation of log/exp.
+        raw = rng.integers(-(1<<23),1<<23,(2,m,k),dtype=np.int32)
+        pilot,x = torch.from_numpy(raw.astype(np.float32)*np.float32(2.**-22))
+    else:
+        pilot,x = torch.randn(2,m,k)
     gm = torch.fx.symbolic_trace(model)
-    data = dict(name=name,seed=seed,shape=[m,k],q=q,rank=r,forward=[],
+    data = dict(portable=portable,name=name,seed=seed,shape=[m,k],q=q,rank=r,forward=[],
                 fixture=digest(pilot,x,gm.fc.weight,gm.fc.bias),
                 masks=[digest(getattr(gm,f"v{i}")) for i in range(q)])
     return data,gm,x
@@ -103,7 +113,7 @@ def execute(name,seed,engines,surface):
     row,gm,x = fixture(name,seed)
     refs = gm(x),copy.deepcopy(gm).double()(x.double())
     start = now()
-    graph = compile_demands(gm)
+    graph = compile_demands(gm,no_blas=row['portable'])
     search = ReadoutSearch(graph.folda_statistics,vector_plans=True)
     row["common_ns"] = now()-start
     assert search.count==row["q"] and search.space.width==row["rank"]
@@ -115,6 +125,10 @@ def execute(name,seed,engines,surface):
     selected = planner.build(chosen)
     row["build_ns"] = now()-start
     options = dict(joint=chosen,**controls(planner))
+    if row["portable"]:
+        native = Planner(search,x,engines,surface,native_only=True)
+        options["native"] = native.certified()[1]
+        options["native_independent"] = native.solve("direct")[1]
     row["plans"] = {key:label(v) for key,v in options.items()}
     row["predicted_ns"] = predicted
     schedules = dict.fromkeys(options.values())

@@ -48,15 +48,21 @@ def install(folder, project, data):
     if text.count(target)!=1:
         raise ValueError("unexpected graph source")
     (src/"schedules.inc").write_text(emit(data))
-    for f in ("benchmarks/pipeline/ggml.cpp","benchmarks/pipeline/portable.cpp","compiler/folda/row_queue.h"):
-        dest = src / ("folda/row_queue.h" if f.endswith(".h") else Path(f).name)
+    for f in ("benchmarks/pipeline/ggml.cpp","benchmarks/pipeline/portable.cpp","compiler/folda/row_queue.h",
+              "compiler/folda/gemm.h","compiler/folda/gemm.cpp","compiler/folda/gemm_sme.cpp"):
+        dest = src / (Path("folda")/Path(f).name if f.startswith("compiler/") else Path(f).name)
         dest.parent.mkdir(exist_ok=True)
         shutil.copyfile(project/f, dest)
     graph.write_text(text.replace('#include "llama-graph.h"', '#include "llama-graph.h"\n'+signature).replace(target,replacement))
     with (src/"CMakeLists.txt").open("a") as out:
         out.write('\ntarget_sources(llama PRIVATE ggml.cpp)\n')
         out.write('set_source_files_properties(ggml.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-math-errno")\n')
-        out.write('''if(APPLE)
+        out.write('''if(FOLDA_NATIVE)
+    target_compile_definitions(llama PRIVATE FOLDA_NATIVE)
+    target_sources(llama PRIVATE folda/gemm.cpp folda/gemm_sme.cpp)
+    set_source_files_properties(folda/gemm.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8-a+simd;-ffp-contract=off")
+    set_source_files_properties(folda/gemm_sme.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8-a+sme;-ffp-contract=off")
+elseif(APPLE)
     target_link_libraries(llama PRIVATE "-framework Accelerate")
 else()
     target_include_directories(llama PRIVATE "${BLAS_INCLUDE_DIRS}")

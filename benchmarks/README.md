@@ -4,6 +4,7 @@
 
 | 研究问题 | 测量入口 | 结果与解释 |
 |---|---|---|
+| 原生读数、矩阵乘法与协同执行 | [运行协议](native/README.md) · [脚本](native/run.sh) | [结果](../results/native/) |
 | 主表、固定秩消融、原生注意力 | [M4 驱动](paper/run.sh) · [协议](paper/protocol.py) | [论文实验](../paper/README.md) |
 | 跨设备执行方式选择 | [设备校准](paper/transfer.sh) | [设备对照](../paper/transfer.md) |
 | 分阶段对照、Qwen 秩检验 | [共享表示](demand_space/README.md) | [双平台结果](../results/demand_space/comparison.csv) |

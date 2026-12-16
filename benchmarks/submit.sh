@@ -10,7 +10,11 @@ if [[ -f openblas-0.3.34.tar.gz ]]; then
     resource=cpu=8,mem=6GB
 else
     test -s ../blas/lib/libopenblas.so
-    resource=cpu=2,mem=4GB
+    if [[ ${FOLDA_TEAM:-2} == 4 ]]; then
+        resource=cpu=4,mem=6GB
+    else
+        resource=cpu=2,mem=4GB
+    fi
 fi
 chmod 700 donau.sh
 queue=()

@@ -31,7 +31,7 @@ def archive(dest,folder):
     return json.loads(gzip.decompress(dest.read_bytes()))
 
 
-def replay(data):
+def replay(data,*,paired=False):
     profile = data["profile"]
     digest = sha256(json.dumps(profile,separators=(",",":")).encode()).hexdigest()
     surface = Surface(profile)
@@ -51,7 +51,19 @@ def replay(data):
         p = proof[key]
         m,k,q,rank = CASES[n]
         require(r["shape"]==[m,k] and (q,rank)==(r["q"],r["rank"]),"shape")
-        if n in MAIN:
+        if paired:
+            require(r["portable"] and len(r["fixture"])==64,"portable input")
+            if n in MAIN:
+                require(r["masks"]==old[key]["masks"],"changed demands")
+            for mode in ("native","native_independent"):
+                for part in r["plans"][mode].split("+"):
+                    ids,width,engine = part.split(".")
+                    require(engine not in ("mm","mv"),"non-native plan")
+                    if mode=="native_independent":
+                        require(len(ids)==int(width),"compressed control")
+            if s==SEEDS[0]:
+                require(len(p["native_check"])==2 and all(0<=v<TOL for v in p["native_check"]),"native")
+        elif n in MAIN:
             require(r["fixture"]==old[key]["input"] and r["masks"]==old[key]["masks"],"input mismatch")
         require(r["profile"]==p["profile"]==digest,"profile mismatch")
         plans,rounds = r["plans"],r["forward"]

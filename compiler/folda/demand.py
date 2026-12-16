@@ -95,7 +95,7 @@ def propagate(root, n, edges, ends):
     return need[root], offset
 
 
-def prepare(layer, coeff, offset):
+def prepare(layer, coeff, offset, *, no_blas=False):
     """Evaluate P = coeff @ W, q = coeff @ b + offset in static storage."""
     weight = layer.weight.detach()
     if weight.layout == torch.sparse_csr:
@@ -110,9 +110,15 @@ def prepare(layer, coeff, offset):
     else:
         p = coeff.new_zeros(coeff.size(0), weight.size(1))
         for i in range(0, weight.size(0), 256):
-            p.addmm_(coeff[:, i:i+256], weight[i:i+256].double())
+            block = weight[i:i+256].double()
+            if no_blas:
+                for j in range(len(p)):
+                    p[j].add_((coeff[j, i:i+256, None] * block).sum(0))
+            else:
+                p.addmm_(coeff[:, i:i+256], block)
     if layer.bias is not None:
-        offset += coeff @ layer.bias.detach().double()
+        bias = layer.bias.detach().double()
+        offset += (coeff * bias).sum(1) if no_blas else coeff @ bias
     return torch.cat((p, offset[:, None]), dim=1)
 
 
@@ -146,7 +152,7 @@ class Statistics(nn.Module):
         return tuple(out)
 
 
-def compile_demands(gm, native=None, *, timings=None, certify_masks=False):
+def compile_demands(gm, native=None, *, timings=None, certify_masks=False, no_blas=False):
     """Return a new graph for one eligible linear producer, or None on rejection."""
     start = perf_counter_ns() if timings is not None else None
     if torch.is_grad_enabled() or gm.training:
@@ -176,7 +182,7 @@ def compile_demands(gm, native=None, *, timings=None, certify_masks=False):
         coeff, offset = propagate(node, w.size(0), edges, ends)
         if timings is not None:
             prepared = perf_counter_ns()
-        packed = prepare(layer, coeff, offset)
+        packed = prepare(layer, coeff, offset, no_blas=no_blas)
         if not torch.isfinite(packed).all():
             continue
         if timings is not None:

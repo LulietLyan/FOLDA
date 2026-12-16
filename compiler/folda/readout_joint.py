@@ -100,7 +100,7 @@ def operator(module,space,width,mode,engines):
 
 class Planner:
     """Solve an additive cost model. Calibrated costs exclude the common FX suffix."""
-    def __init__(self,search,x,engines,surface):
+    def __init__(self,search,x,engines,surface,*,native_only=False):
         search.module._check_input(x)
         if engines.signature()!=surface.signature:
             raise ValueError("calibration environment changed")
@@ -108,7 +108,12 @@ class Planner:
             raise ValueError("joint planning requires the stored product certificate")
         self.search,self.engines = search,engines
         self.shape = shape = tuple(x.shape)
-        self.prices = lru_cache(None)(lambda q,w:surface.prices(*shape,q,w))
+        def prices(q,w):
+            options = surface.prices(*shape,q,w)
+            if native_only:
+                return {h:v for h,v in options.items() if h in engines.native}
+            return options
+        self.prices = lru_cache(None)(prices)
 
     def choices(self,ids,policy="joint"):
         if policy not in ("joint","direct","rank","library"):
@@ -161,9 +166,11 @@ class Planner:
         return parts[0] if len(parts)==1 else Groups(groups,parts).eval()
 
 
-def compile_joint(gm,validation,*,engines,surface,max_consumers=8):
+def compile_joint(gm,validation,*,engines,surface,max_consumers=8,native_only=False):
     """Explicit fixed-shape inference entry. Return the original FX graph on rejection."""
-    graph = compile_demands(gm)
+    if native_only and not engines.native:
+        return gm,dict(status="native_unavailable")
+    graph = compile_demands(gm,no_blas=native_only)
     if graph is None or sum(n.op=="placeholder" for n in gm.graph.nodes)!=1:
         return gm,dict(status="unsupported")
     if len(graph.folda_statistics.keep)>max_consumers:
@@ -171,7 +178,7 @@ def compile_joint(gm,validation,*,engines,surface,max_consumers=8):
     if engines.signature()!=surface.signature:
         return gm,dict(status="profile_mismatch")
     search = ReadoutSearch(graph.folda_statistics,vector_plans=True)
-    planner = Planner(search,validation,engines,surface)
+    planner = Planner(search,validation,engines,surface,native_only=native_only)
     if not planner.prices(1,1):
         return gm,dict(status="unprofiled_shape")
     cost,schedule,proof = planner.certified()
