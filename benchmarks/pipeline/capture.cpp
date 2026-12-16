@@ -1,4 +1,4 @@
-// Export one real prefill KV group in token-major order, no model parameters.
+// Export one KV group or all eight in group-major, then token-major order.
 #include "llama.h"
 #include "ggml.h"
 #include <cstdio>
@@ -23,10 +23,16 @@ static bool capture(ggml_tensor *t, bool ask, void *opaque) {
               a->ne[transpose ? 1 : 0] == 128 && a->ne[transpose ? 0 : 1] >= c.n);
         std::string file = "inputs/" + std::to_string(c.n) + tag + "-" + name + ".bin";
         std::ofstream out(file, std::ios::binary);
+#ifdef FOLDA_CAPTURE_ALL
+        constexpr int groups = 8;
+#else
+        constexpr int groups = 1;
+#endif
+        for (int g = 0; g < groups; ++g)
         for (int i = 0; i < c.n; ++i) for (int h = 0; h < heads; ++h) {
             float row[128];
             for (int d = 0; d < 128; ++d) {
-                auto p = (const char *)a->data + h*a->nb[2] + i*a->nb[!transpose] + d*a->nb[transpose];
+                auto p = (const char *)a->data + (g*heads+h)*a->nb[2] + i*a->nb[!transpose] + d*a->nb[transpose];
                 std::memcpy(row+d,p,4);
                 check(std::isfinite(row[d]));
             }
