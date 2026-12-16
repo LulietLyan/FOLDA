@@ -12,6 +12,11 @@ void folda_free(FoldaGemm *plan);
 // The last two schedules ignore parts.
 int folda_execute(FoldaGemm *plan, int ta, const float *a, int lda, float *c, int ldc,
                   float alpha, float beta, int workers, int matrix, int axis, int parts);
+// Frozen equal-width linear heads. scratch [M,R*D], decoder [Q,R],
+// bias [Q,D] and contiguous output [Q,M,D]. Disjoint from the input.
+int folda_heads(FoldaGemm *plan, const float *x, float *scratch, float *output,
+                int q, int d, const double *decoder, const float *bias,
+                int workers, int matrix, int axis, int parts);
 // Process a shorter row tile against the same packed B; one worker.
 int folda_prefix(FoldaGemm *plan, int rows, int n, int k, const float *a, float *c);
 // Dynamic B, single worker, per-thread reusable storage. engine -1 auto, 0 NEON, 1 SME.

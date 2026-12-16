@@ -120,8 +120,45 @@ FoldaGemm *folda_pack(int m,int n,int k,int tb,const float *b,int ldb) {
 }
 void folda_free(FoldaGemm *plan) { delete plan; }
 
-int folda_execute(FoldaGemm *plan,int ta,const float *a,int lda,float *c,int ldc,
-                  float alpha,float beta,int workers,int matrix,int axis,int parts) {
+namespace {
+struct Restore {
+    int m,n,q,d;
+    const double *decoder;
+    const float *bias;
+    float *output;
+
+    void rows(const float *z,int start,int count) const {
+        for (int h=0;h<q;++h) {
+            int index[8],terms=0;
+            double weights[8];
+            for (int j=0;j<n/d;++j) {
+                auto scale=decoder[h*(n/d)+j];
+                if (scale!=0.) {
+                    index[terms]=j*d;
+                    weights[terms++]=scale;
+                }
+            }
+            auto offset=bias+h*d;
+            for (int i=start;i<start+count;++i) {
+                auto dst=output+(size_t(h)*m+i)*d;
+                auto src=z+size_t(i)*n;
+                if (terms==1 && weights[0]==1.) {
+                    for (int l=0;l<d;++l) dst[l]=src[index[0]+l]+offset[l];
+                } else {
+                    for (int l=0;l<d;++l) {
+                        double value=offset[l];
+                        for (int j=0;j<terms;++j) value+=weights[j]*src[index[j]+l];
+                        dst[l]=float(value);
+                    }
+                }
+            }
+        }
+    }
+};
+
+int execute(FoldaGemm *plan,int ta,const float *a,int lda,float *c,int ldc,
+                  float alpha,float beta,int workers,int matrix,int axis,int parts,
+            const Restore *restore) {
     if (!plan || !a || !c || unsigned(ta)>1 || workers<1 || workers>64 ||
         unsigned(matrix)>unsigned(workers) || unsigned(axis)>3) return -1;
     auto &g=*plan;
@@ -133,6 +170,8 @@ int folda_execute(FoldaGemm *plan,int ta,const float *a,int lda,float *c,int ldc
     else if (axis!=3 && (parts<1 || parts>=total)) return -1;
     if (axis==2 && (matrix!=workers || workers>g.mr)) return -1;
     if (axis!=2) pack(g.a.data(),a,lda,g.m,g.k,w,!ta);
+    // Restore a row panel as soon as it is complete under exclusive ownership.
+    const bool local=axis==2 || (workers==1 && axis==0);
     std::atomic<int64_t> next(0);
 #if defined(__linux__) && defined(FOLDA_BIND_TEAM)
     // This pool uses only CPUs in the caller's allocation. Keep the calling
@@ -186,6 +225,7 @@ int folda_execute(FoldaGemm *plan,int ta,const float *a,int lda,float *c,int ldc
                 auto &v=dst[size_t(r)*ldc+s];
                 v=alpha*tmp[r*w+s]+(beta==0 ? 0.f : beta*v);
             }
+            if (restore && local && j==g.nr-1) restore->rows(c,i*w,rows);
         }
     };
     std::thread pool[63];
@@ -204,7 +244,23 @@ int folda_execute(FoldaGemm *plan,int ta,const float *a,int lda,float *c,int ldc
 #if defined(__linux__) && defined(FOLDA_BIND_TEAM)
     if (sched_setaffinity(0,sizeof(original),&original) || failed) return -4;
 #endif
+    if (restore && !local) restore->rows(c,0,g.m);
     return 0;
+}
+}
+
+int folda_execute(FoldaGemm *plan,int ta,const float *a,int lda,float *c,int ldc,
+                  float alpha,float beta,int workers,int matrix,int axis,int parts) {
+    return execute(plan,ta,a,lda,c,ldc,alpha,beta,workers,matrix,axis,parts,nullptr);
+}
+
+int folda_heads(FoldaGemm *plan,const float *x,float *scratch,float *output,
+                int q,int d,const double *decoder,const float *bias,
+                int workers,int matrix,int axis,int parts) {
+    if (!plan || !output || !decoder || !bias || q<1 || q>8 || d<1 ||
+        plan->n%d || plan->n/d>q || int64_t(q)*d>INT32_MAX) return -1;
+    Restore restore{plan->m,plan->n,q,d,decoder,bias,output};
+    return execute(plan,0,x,plan->k,scratch,plan->n,1,0,workers,matrix,axis,parts,&restore);
 }
 
 int folda_prefix(FoldaGemm *plan,int rows,int n,int k,const float *a,float *c) {
