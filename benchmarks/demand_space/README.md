@@ -1,6 +1,6 @@
 # 多消费者共同需要多少信息
 
-[数学定义与证明](../../paper/theory.md) · [TASO、Mirage、Prism 对照](../../paper/related.md) · [精确消元](../../compiler/folda/demand_space.py) · [FX 原型](../../compiler/folda/demand_groups.py) · [双平台汇总](../../results/demand_space/comparison.csv) · [M4 固定 FOLDA 计划后的算子优化](fixed.md) · [分块分析](tiles.md)
+[数学定义与证明](../../paper/theory.md) · [TASO、Mirage、Prism 对照](../../paper/related.md) · [精确消元](../../compiler/folda/demand_space.py) · [FX 原型](../../compiler/folda/demand_groups.py) · [双平台汇总](../../results/demand_space/comparison.csv) · [Armv9 联合决策与分组下界](joint.md) · [M4 固定 FOLDA 计划后的算子优化](fixed.md) · [分块分析](tiles.md)
 
 **结论。** 冻结的四个读者即使两两都不成比例，仍可能只需两个线性读数。两组较大合成图在 Apple M4 上分别获得 1.25×、1.23× 加速，在[深超与 OpenBLAS 0.3.34](../../results/demand_space/arm/summary.csv)上分别获得 1.13×、1.12× 加速。比较对象已经可以自由分组并逐方向计算。在这两个大形状上，先取最小维度再选执行方式也取得相同结果。Qwen3-4B 的真实样本则暴露了精确降维的限制。尚无依据把这项收益推广到整模型，或主张联合搜索优于分阶段优化。
 
