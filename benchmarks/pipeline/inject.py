@@ -11,13 +11,23 @@ def table(name, kind, data):
         "{" + ",".join(map(str, row)) + "}" for row in data) + "};\n"
 
 
-def emit(source):
+def emit(source,policy=None):
+    if policy is not None:
+        if (policy["source"]!=hashlib.sha256(source.read_bytes()).hexdigest() or
+                policy["backend"]!="native" or policy["groups"]!=8 or policy["workers"]!=4):
+            raise ValueError("incompatible Qwen3 deployment policy")
     code = ""
     match = ""
     for test in json.loads(source.read_text())["tests"]:
         if len(test["shape"]) != 5:
             continue
         n = test["shape"][0]
+        if policy is not None:
+            choice = policy["choices"][str(n)]
+            if choice not in ("joint","wave","sync128"):
+                raise ValueError("invalid automatic schedule")
+            match += (f'#ifdef FOLDA_NATIVE\nif (n=={n} && !std::strcmp(mode,"auto")) '
+                      f'return &{choice}_{n};\n#endif\n')
         for mode in ("joint","wave","sync128"):
             p = test["plans"][mode]
             name = f"{mode}_{n}"
@@ -30,7 +40,7 @@ def emit(source):
     return code + "static Schedule *select_schedule(const char *mode,int n) {\n" + match + "return nullptr;\n}\n"
 
 
-def install(folder, project, data):
+def install(folder, project, data, policy=None):
     src = folder / "src"
     graph = src / "llama-graph.cpp"
     original = graph.read_bytes()
@@ -47,7 +57,7 @@ def install(folder, project, data):
     text = original.decode()
     if text.count(target)!=1:
         raise ValueError("unexpected graph source")
-    (src/"schedules.inc").write_text(emit(data))
+    (src/"schedules.inc").write_text(emit(data,policy))
     for f in ("benchmarks/pipeline/ggml.cpp","benchmarks/pipeline/portable.cpp","compiler/folda/row_queue.h",
               "compiler/folda/gemm.h","compiler/folda/gemm.cpp","compiler/folda/gemm_sme.cpp"):
         dest = src / (Path("folda")/Path(f).name if f.startswith("compiler/") else Path(f).name)
@@ -73,4 +83,7 @@ endif()
 
 
 if __name__=="__main__":
-    install(Path(sys.argv[1]),Path(__file__).resolve().parents[2],Path(sys.argv[2]))
+    if len(sys.argv) not in (3,4):
+        raise SystemExit("expected llama-src schedules.json [native-policy.json]")
+    policy = json.loads(Path(sys.argv[3]).read_bytes()) if len(sys.argv)==4 else None
+    install(Path(sys.argv[1]),Path(__file__).resolve().parents[2],Path(sys.argv[2]),policy)
