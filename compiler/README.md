@@ -9,6 +9,7 @@ FOLDA 的多消费者研究从冻结的 PyTorch FX 计算图推导共享线性�
 | 共享表示与 Arm 内核如何联合选择 | [读数求解](folda/readout_joint.py) · [多分支](folda/head_joint.py) | [联合编译](../benchmarks/native/heads.md) |
 | 多个 FX 区域如何共用临时存储 | [图求解](folda/graph_plan.py) · [代价](folda/graph_cost.py) · [剪枝](folda/graph_bound.py) | [整图实验](../benchmarks/native/graph.md) |
 | 注意力如何自动决定每个切分点 | [逐行求解器](folda/row_range.py) · [穷举核对](tests/test_row_range.py) | [两机实测与模型内选择](../benchmarks/native/range.md) |
+| 共享 K/V 面板如何改变最优分块 | [布局定价](folda/row_layout.py) · [穷举核对](tests/test_row_layout.py) | [零试跑与迁移](../benchmarks/native/transfer.md) |
 | JSON 描述如何生成原生程序 | [入口](folda/__main__.py) · [Arm 后端](arm_cpu/backend.py) | [示例](../examples/) |
 | FX 图如何匹配和替换投影 | [消费者分析](folda/consumer.py) · [图替换](folda/torch_cpu.py) | [KernelBench](../benchmarks/kernelbench/README.md) |
 | 怎样改写归一化投影 | [识别](folda/form_graph.py) · [候选](folda/forms.py) | [补充实验](../benchmarks/forms/README.md) |

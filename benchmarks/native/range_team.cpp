@@ -1,6 +1,7 @@
 // Reuse the native attention ABI on a persistent team, without Python in a lane.
 #include "../pipeline/portable.cpp"
 #include <memory>
+#include <cstring>
 #include <thread>
 #include <vector>
 #if defined(__linux__)
@@ -8,6 +9,13 @@
 #endif
 
 namespace {
+// Measured ggml strides. Mask, Q/K gather, V transpose and output scatter
+// can be enabled cumulatively without changing the team's lifetime.
+struct View {
+    int flags,keys,pitch;
+    const float *mask,*q,*k,*v;
+    float *y;
+};
 struct Call {
     int n,groups,queries,dim,events;
     bool pipeline;
@@ -16,6 +24,7 @@ struct Call {
     const Range *ranges;
     const float *q,*k,*v;
     float *y;
+    const View *view=nullptr;
 };
 
 struct Team {
@@ -53,6 +62,9 @@ struct Team {
         }
         pin(id);
         std::vector<float> scale(rows);
+        std::vector<float> q,k,v,y;
+        std::vector<Range> limits;
+        PrefixPanels panels;
         int seen=0;
         std::unique_lock guard(lock);
         for(;;) {
@@ -64,10 +76,37 @@ struct Team {
             if(id>=width) continue;
             guard.unlock();
             int m=c.n*c.queries;
+            auto view=c.view;
+            const int flags=view ? view->flags : 0;
+            const bool reuse=flags&16;
+            if (flags&1) {
+                for (int i=id;i<c.n;i+=width) for (int j=0;j<view->keys;++j)
+                    if (view->mask[i*view->keys+j]!=(j<=i ? 0.f : -INFINITY)) std::abort();
+                limits.resize(m);
+                for(int i=0;i<m;++i) limits[i]={0,i/c.queries+1};
+            }
+            if (flags&2) q.resize(m*c.dim);
+            if ((flags&2) && !reuse) k.resize(c.n*c.dim);
+            if ((flags&4) && !reuse) v.resize(c.n*c.dim);
+            if (flags&8) y.resize(m*c.dim);
             for(int g=id;g<c.groups;g+=width) {
-                attention(c.pipeline?queue.get():nullptr,1,0,c.dim,c.events,c.steps,c.tiles,
-                          c.ranges,c.q+size_t(g)*m*c.dim,c.k+size_t(g)*c.n*c.dim,
-                          c.v+size_t(g)*c.n*c.dim,c.y+size_t(g)*m*c.dim,scratch.data()+size_t(id)*capacity*(c.pipeline?2:1),scale.data());
+                const int n=c.n,d=c.dim,h=c.queries;
+                if (reuse) panels.pack(n,d,view->k+g*d,c.groups*d,view->v+g*d*view->pitch,view->pitch);
+                if (flags&2) for(int i=0;i<n;++i) {
+                    if (!reuse) std::memcpy(k.data()+i*d,view->k+(i*c.groups+g)*d,d*sizeof(float));
+                    for(int j=0;j<h;++j)
+                        std::memcpy(q.data()+(i*h+j)*d,view->q+((i*c.groups+g)*h+j)*d,d*sizeof(float));
+                }
+                if ((flags&4) && !reuse) for(int j=0;j<d;++j) for(int i=0;i<n;++i)
+                    v[i*d+j]=view->v[(g*d+j)*view->pitch+i];
+                run_attention(c.pipeline?queue.get():nullptr,1,0,d,c.events,c.steps,c.tiles,
+                              flags&1?limits.data():c.ranges,flags&2?q.data():c.q+g*m*d,
+                              flags&2?k.data():c.k+g*n*d,flags&4?v.data():c.v+g*n*d,
+                              flags&8?y.data():c.y+g*m*d,
+                              scratch.data()+size_t(id)*capacity*(c.pipeline?2:1),scale.data(),
+                              reuse?&panels:nullptr);
+                if (flags&8) for(int j=0;j<h;++j) for(int i=0;i<n;++i)
+                    std::memcpy(view->y+((g*h+j)*n+i)*d,y.data()+(i*h+j)*d,d*sizeof(float));
             }
             guard.lock();
             if(--pending==0) done.notify_one();
@@ -96,4 +135,9 @@ extern "C" void range_release(Team *t) {delete t;}
 extern "C" void range_run(Team *t,int n,int groups,int queries,int dim,int events,int pipeline,
                           Event *steps,Tile *tiles,Range *ranges,float *q,float *k,float *v,float *y) {
     t->run({n,groups,queries,dim,events,bool(pipeline),steps,tiles,ranges,q,k,v,y});
+}
+extern "C" void range_view(Team *t,int n,int groups,int queries,int dim,int events,int pipeline,
+                           Event *steps,Tile *tiles,Range *ranges,float *q,float *k,float *v,float *y,
+                           const View *layout) {
+    t->run({n,groups,queries,dim,events,bool(pipeline),steps,tiles,ranges,q,k,v,y,layout});
 }

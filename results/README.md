@@ -4,6 +4,8 @@
 
 ## 原生执行与自动选择
 
+[布局与迁移](../benchmarks/native/transfer.md)提供[独立提示单层对照](native/transfer-layer.csv)、[重排分项](native/transfer-stages.csv)、[新长度扫描](native/transfer-holdout.csv)、[重复扫描](native/transfer-repeat.csv)和[整模型时间及回本次数](native/transfer-model.csv)。
+
 | 问题 | 结果 | 复现说明 |
 |---|---|---|
 | 自动分块离实测最快有多远 | [逐长度](native/range.csv) · [对照图](native/range-gap.pdf) · [36 层预填充](native/range-prefill.csv) | [逐行分块](../benchmarks/native/range.md) |

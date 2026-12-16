@@ -20,7 +20,8 @@ def partitions(policy,n):
     d = Domain(n,4,policy["tile"],policy["slot"])
     result = {}
     for label,cuts in policy["partitions"][str(n)].items():
-        if label not in ("free0","free1","equal0","equal1"):
+        if label not in {prefix+kind+str(i) for prefix in ("","bank","old")
+                         for kind in ("free","equal","pair") for i in (0,1)}:
             raise ValueError("unrecognized partition name")
         if not isinstance(cuts,list) or len(cuts)>d.rows or d.slot>=2**28:
             raise ValueError("invalid partition")
@@ -36,23 +37,32 @@ def emit(source,policy=None):
             raise ValueError("incompatible Qwen3 deployment policy")
     code = ""
     match = ""
-    for test in json.loads(source.read_text())["tests"]:
-        if len(test["shape"]) != 5:
-            continue
-        n = test["shape"][0]
-        generated = partitions(policy,n)
-        if policy is not None:
+    tests = {t["shape"][0]:t for t in json.loads(source.read_text())["tests"] if len(t["shape"])==5}
+    if policy and "partitions" in policy:
+        if not policy["partitions"] or policy["choices"].keys()!=policy["partitions"].keys():
+            raise ValueError("missing schedule")
+        for key in policy["partitions"]:
+            n = int(key)
+            if str(n)!=key or not 2<=n<=512 or not policy["partitions"][key]:
+                raise ValueError("unsupported single-batch prefix")
+            tests.setdefault(n,None)
+    for n,test in tests.items():
+        active = policy is not None and ("partitions" not in policy or str(n) in policy["partitions"])
+        generated = partitions(policy,n) if active else {}
+        if active:
             choice = policy["choices"][str(n)]
             if choice not in (generated if generated else ("joint","wave","sync128")):
                 raise ValueError("invalid automatic schedule")
             match += (f'#ifdef FOLDA_NATIVE\nif (n=={n} && !std::strcmp(mode,"auto")) '
                       f'return &{choice}_{n};\n#endif\n')
-        modes = {key:(test["plans"][key],key!="sync128") for key in ("joint","wave","sync128")}
+        modes = {key:(test["plans"][key],key!="sync128") for key in ("joint","wave","sync128")} if test else {}
         for mode,(p,pipeline) in {**modes,**generated}.items():
             name = f"{mode}_{n}"
             code += table("steps_"+name, "Event", p["steps"])
             code += table("tiles_"+name, "Tile", p["tiles"])
             flag = "true" if pipeline else "false"
+            if mode.startswith("bank"):
+                flag += ",true"
             code += (f"static Schedule {name}={{{n},{p['extent']},{len(p['steps'])},"
                      f"steps_{name},tiles_{name},{flag}}};\n")
             match += f'if (n=={n} && !std::strcmp(mode,"{mode}")) return &{name};\n'

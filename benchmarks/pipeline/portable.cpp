@@ -132,9 +132,27 @@ struct Event {
   int op, tile, first, rows, offset;
 };
 
-EXPORT int attention(RowQueue *queue, int assist, int stripe, int dim, int events, const Event *steps,
+#ifdef FOLDA_NATIVE
+struct PrefixPanels {
+  FoldaGemm *key=nullptr, *value=nullptr;
+  PrefixPanels() = default;
+  PrefixPanels(const PrefixPanels &) = delete;
+  PrefixPanels &operator=(const PrefixPanels &) = delete;
+  ~PrefixPanels() { folda_free(key); folda_free(value); }
+
+  // Read K[token,dim] and V[dim,token] directly from the two ggml cache views.
+  void pack(int n,int dim,const float *k,int ldk,const float *v,int ldv) {
+    if (folda_repack(&key,n,dim,1,k,ldk) || folda_repack(&value,dim,n,1,v,ldv))
+      std::abort();
+  }
+};
+#else
+struct PrefixPanels;
+#endif
+
+static int run_attention(RowQueue *queue, int assist, int stripe, int dim, int events, const Event *steps,
                      const Tile *tiles, const Range *ranges, const float *query, const float *key,
-                     const float *value, float *output, float *work, float *scales) {
+                     const float *value, float *output, float *work, float *scales, PrefixPanels *panels) {
   int taken = 0;
   float scale = 1.f / std::sqrt(float(dim));
   for (int index = 0; index < events; ++index) {
@@ -146,13 +164,24 @@ EXPORT int attention(RowQueue *queue, int assist, int stripe, int dim, int event
     auto multiply = [&](int start, int count) {
       int first = tile.start + start;
       auto dest = output + first * dim;
-      multiply_rows(false, count, dim, width,
-                  raw + start * width, width, value + tile.lo * dim, dim, dest, dim);
+#ifdef FOLDA_NATIVE
+      if (panels) {
+        if (folda_rectangle(panels->value,count,dim,width,raw+start*width,dest)) std::abort();
+      } else
+#endif
+      multiply_rows(false, count, dim, width, raw + start * width, width,
+                    value + tile.lo * dim, dim, dest, dim);
       for (int row = 0; row < count; ++row)
         for (int col = 0; col < dim; ++col)
           dest[row * dim + col] *= scales[first + row];
     };
     if (step.op == 0) {
+#ifdef FOLDA_NATIVE
+      if (panels) {
+        if (tile.lo || folda_rectangle(panels->key,tile.rows,width,dim,
+                                      query+tile.start*dim,raw)) std::abort();
+      } else
+#endif
       multiply_rows(true, tile.rows, width, dim,
                   query + tile.start * dim, dim, key + tile.lo * dim, dim, raw, width);
     } else if (step.op == 1) {
@@ -202,4 +231,11 @@ EXPORT int attention(RowQueue *queue, int assist, int stripe, int dim, int event
     }
   }
   return taken;
+}
+
+EXPORT int attention(RowQueue *queue, int assist, int stripe, int dim, int events, const Event *steps,
+                     const Tile *tiles, const Range *ranges, const float *query, const float *key,
+                     const float *value, float *output, float *work, float *scales) {
+  return run_attention(queue,assist,stripe,dim,events,steps,tiles,ranges,query,key,value,
+                       output,work,scales,nullptr);
 }

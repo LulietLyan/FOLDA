@@ -18,6 +18,14 @@ static bool capture(ggml_tensor *t, bool ask, void *opaque) {
     std::string tag = "-" + std::to_string(c.layer);
     bool score = t->name == "kq" + tag;
     if (ask) return score || t->name == "kqv" + tag;
+#ifdef FOLDA_TRANSFER
+    auto strides = [](const ggml_tensor *x) {
+        std::printf("STRIDE %s %lld %lld %lld %zu %zu %zu\n",x->name,(long long)x->ne[0],
+                    (long long)x->ne[1],(long long)x->ne[2],x->nb[0],x->nb[1],x->nb[2]);
+    };
+    strides(t); strides(t->src[0]); strides(t->src[1]);
+    if (!score) for(auto x:t->src[1]->src) if(x) strides(x);
+#endif
     auto dump = [&](const ggml_tensor *a, const char *name, int heads, bool transpose) {
         check(a->type == GGML_TYPE_F32 && a->ne[3] == 1 && a->ne[2] == 8*heads &&
               a->ne[transpose ? 1 : 0] == 128 && a->ne[transpose ? 0 : 1] >= c.n);
@@ -58,7 +66,11 @@ int main() {
     params.n_gpu_layers=0;
     auto *model=llama_model_load_from_file("qwen3-4b-f32.gguf",params);
     check(model && llama_model_n_layer(model)==36);
+#ifdef FOLDA_TRANSFER
+    for (int n: {128,157,311,512}) {
+#else
     for (int n: {128,512}) {
+#endif
         auto cfg=llama_context_default_params();
         cfg.n_ctx=n+256; cfg.n_batch=cfg.n_ubatch=512;
         cfg.type_k=cfg.type_v=GGML_TYPE_F32;

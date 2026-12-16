@@ -10,16 +10,27 @@
 #endif
 #include "portable.cpp"
 
+#ifdef FOLDA_COUNT_NODES
+static std::atomic<int> executed{0};
+extern "C" __attribute__((visibility("default"))) int folda_node_count() {
+    return executed.load();
+}
+#endif
+
 namespace {
 struct Schedule {
     int length, extent, count;
     const Event *events;
     const Tile *tiles;
     bool async;
+    bool reuse=false;
 };
 #include "schedules.inc"
 
 struct Scratch {
+#ifdef FOLDA_NATIVE
+    PrefixPanels panels;
+#endif
     std::vector<float> q,k,v,y,scale,work;
     std::vector<Range> limits;
     std::unique_ptr<RowQueue> worker;
@@ -39,12 +50,17 @@ void forward(ggml_tensor *dst, int ith, int nth, void *opaque) {
         for(int j=0;j<k->ne[1];++j)
             GGML_ASSERT(row[j]==(j<=i ? 0.0f : -INFINITY));
     }
+#ifdef FOLDA_COUNT_NODES
+    if (!ith) ++executed;
+#else
     static std::atomic<int> calls{0};
     if (!ith && calls.fetch_add(1)%36==0)
         std::fprintf(stderr,"FOLDA prefill n=%d lanes=%d asynchronous=%d\n",n,lanes,int(plan.async));
+#endif
     thread_local Scratch s;
     if (plan.async && !s.worker) s.worker.reset(new RowQueue(8));
-    s.q.resize(4*n*128); s.k.resize(n*128); s.v.resize(n*128); s.y.resize(4*n*128);
+    s.q.resize(4*n*128); s.y.resize(4*n*128);
+    if (!plan.reuse) { s.k.resize(n*128); s.v.resize(n*128); }
     s.limits.resize(4*n); s.work.resize(plan.extent/4); s.scale.resize(4*n);
 #if defined(__APPLE__) && !defined(FOLDA_NATIVE)
     auto old=BLASGetThreading();
@@ -60,17 +76,27 @@ void forward(ggml_tensor *dst, int ith, int nth, void *opaque) {
 #endif
     for(int i=0;i<4*n;++i) s.limits[i]={0,i/4+1};
     for(int group=ith; group<8; group+=lanes) {
+        PrefixPanels *panels=nullptr;
+#ifdef FOLDA_NATIVE
+        if (plan.reuse) {
+            panels=&s.panels;
+            panels->pack(n,128,ptr(k,0,group),k->nb[1]/4,ptr(v,0,group),v->nb[1]/4);
+        }
+#else
+        GGML_ASSERT(!plan.reuse);
+#endif
         for(int i=0; i<n; ++i) {
-            std::memcpy(s.k.data()+i*128,ptr(k,i,group),512);
+            if (!panels) std::memcpy(s.k.data()+i*128,ptr(k,i,group),512);
             for(int h=0;h<4;++h)
                 std::memcpy(s.q.data()+(4*i+h)*128,ptr(q,i,4*group+h),512);
         }
-        for(int d=0;d<128;++d) {
+        if (!panels) for(int d=0;d<128;++d) {
             auto src=ptr(v,d,group);
             for(int i=0;i<n;++i) s.v[i*128+d]=src[i];
         }
-        attention(plan.async ? s.worker.get() : nullptr,1,0,128,plan.count,plan.events,plan.tiles,
-                  s.limits.data(),s.q.data(),s.k.data(),s.v.data(),s.y.data(),s.work.data(),s.scale.data());
+        run_attention(plan.async ? s.worker.get() : nullptr,1,0,128,plan.count,plan.events,plan.tiles,
+                      s.limits.data(),s.q.data(),s.k.data(),s.v.data(),s.y.data(),s.work.data(),
+                      s.scale.data(),panels);
         for(int h=0;h<4;++h) for(int i=0;i<n;++i)
             std::memcpy((char *)dst->data+(4*group+h)*dst->nb[2]+i*dst->nb[1],
                         s.y.data()+(4*i+h)*128,512);

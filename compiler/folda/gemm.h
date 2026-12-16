@@ -25,6 +25,12 @@ int folda_arena(FoldaGemm *plan,const float *x,float *workspace,long long elemen
                 int workers,int matrix,int axis,int parts);
 // Process a shorter row tile against the same packed B; one worker.
 int folda_prefix(FoldaGemm *plan, int rows, int n, int k, const float *a, float *c);
+// Replace the packed right operand (or allocate it when *plan is null).
+// Consume any top-left K x N prefix, retaining the original panel pitch.
+// Use this pair together, with one owner per plan. Release with folda_free.
+// A failed repack invalidates the old panels and clears *plan.
+int folda_repack(FoldaGemm **plan,int n,int k,int tb,const float *b,int ldb);
+int folda_rectangle(FoldaGemm *plan,int rows,int n,int k,const float *a,float *c);
 // Dynamic B, single worker, per-thread reusable storage. engine -1 auto, 0 NEON, 1 SME.
 int folda_mm(int m, int n, int k, int ta, int tb, const float *a, int lda,
              const float *b, int ldb, float *c, int ldc, float alpha, float beta, int engine);

@@ -28,11 +28,11 @@ def save(name,data):
 
 
 class Fixture:
-    def __init__(self,n):
+    def __init__(self,n,capture=None):
         self.d = domain(n,TILE)
-        source = 128 if n==128 else 512
+        source = n if capture else (128 if n==128 else 512)
         def read(key,count):
-            t = np.fromfile(ROOT/f"inputs/{source}-0-{key}.bin",dtype="f")
+            t = np.fromfile((capture or ROOT/"inputs")/f"{source}-0-{key}.bin",dtype="f")
             return t.reshape(GROUPS,count*source,DIM)[:,:count*n].copy()
         q,k,v,y = (read(key,count) for key,count in zip("qkvy",(HEADS,1,1,HEADS)))
         self.output = np.empty_like(y)
