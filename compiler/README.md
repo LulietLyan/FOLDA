@@ -6,12 +6,15 @@ FOLDA 的多消费者研究从冻结的 PyTorch FX 计算图推导共享线性�
 
 | 输入与问题 | 实现 | 验证 |
 |---|---|---|
+| 共享表示与 Arm 内核如何联合选择 | [读数求解](folda/readout_joint.py) · [多分支](folda/head_joint.py) | [联合编译](../benchmarks/native/heads.md) |
+| 多个 FX 区域如何共用临时存储 | [图求解](folda/graph_plan.py) · [代价](folda/graph_cost.py) · [剪枝](folda/graph_bound.py) | [整图实验](../benchmarks/native/graph.md) |
+| 注意力如何自动决定每个切分点 | [逐行求解器](folda/row_range.py) · [穷举核对](tests/test_row_range.py) | [两机实测与模型内选择](../benchmarks/native/range.md) |
 | JSON 描述如何生成原生程序 | [入口](folda/__main__.py) · [Arm 后端](arm_cpu/backend.py) | [示例](../examples/) |
 | FX 图如何匹配和替换投影 | [消费者分析](folda/consumer.py) · [图替换](folda/torch_cpu.py) | [KernelBench](../benchmarks/kernelbench/README.md) |
 | 怎样改写归一化投影 | [识别](folda/form_graph.py) · [候选](folda/forms.py) | [补充实验](../benchmarks/forms/README.md) |
-| 多个读者至少需要几个线性读数 | [逆向传播](folda/demand.py) · [精确消元](folda/demand_space.py) · [分组](folda/demand_groups.py) | [证明](../paper/theory.md) · [测试](test_demand_space.py) |
+| 多个读者至少需要几个线性读数 | [逆向传播](folda/demand.py) · [精确消元](folda/demand_space.py) · [分组](folda/demand_groups.py) | [证明](../paper/theory.md) · [测试](tests/test_demand_space.py) |
 | 同一图怎样在不同设备选择执行方式 | [按形状和秩缓存的选择器](folda/readout_tuning.py) | [M4 与深超交叉复测](../paper/transfer.md) |
-| 怎样联合选择分块、执行重叠和地址 | [区间动态规划](folda/pipeline.py) · [穷举核对](test_pipeline.py) | [Qwen3-4B 实机接入](../benchmarks/pipeline/README.md) |
+| 怎样联合选择分块、执行重叠和地址 | [区间动态规划](folda/pipeline.py) · [穷举核对](tests/test_pipeline.py) | [Qwen3-4B 实机接入](../benchmarks/pipeline/README.md) |
 | 已分块任务何时可执行、何时能复用存储 | [行图](folda/row_graph.py) · [调度](folda/wave.py) · [队列](folda/row_queue.h) | [协作等待](../benchmarks/pipeline/README.md) |
 
 这些研究入口分别由对应驱动调用。JSON 入口不会自动运行所有实验变换。原版 llama.cpp 部署测量保留在[评测目录](../benchmarks/deployment/README.md)。
@@ -67,7 +70,7 @@ JSON 入口使用专用算子描述，尚未支持自动搜索任意程序。FOL
 
 ```bash
 PYTHONPATH=compiler python3 -B -m folda examples/attention.json /tmp/folda-attention
-python3 -B compiler/test_operators.py
+python3 -B -m unittest discover -s compiler -p 'test_operators.py'
 ```
 
 ## 从分块依赖推导顺序和地址
@@ -95,10 +98,10 @@ print(steps[:3])              # 两次提交，随后等待第一块
 在工作区根目录执行。生成器只需 Python 标准库。[图描述](../examples/swiglu.json)包含 FP32 静态尺寸和九个函数选项。输出 functions.inc 和 metadata.json，原生构建见实验脚本。
 
 ```bash
-python3 -B compiler/test_decode.py
+python3 -B -m unittest discover -s compiler -p 'test_decode.py'
 PYTHONPATH=compiler python3 -B -m folda examples/mixed.json /tmp/folda-mixed
-python3 -B compiler/test_arm_cpu.py
-python3 -B compiler/test_projection.py
+python3 -B -m unittest discover -s compiler -p 'test_arm_cpu.py'
+python3 -B -m unittest discover -s compiler -p 'test_projection.py'
 PYTHONPATH=compiler python3 -B -m folda examples/layout.json /tmp/arm-layout
 PYTHONPATH=compiler python3 -B -m folda examples/swiglu.json /tmp/arm-projections
 ```

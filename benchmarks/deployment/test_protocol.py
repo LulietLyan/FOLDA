@@ -44,6 +44,32 @@ class Protocol(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run()
 
+    def test_restore_local_and_flat_layouts(self):
+        from hashlib import sha256
+        from unittest.mock import patch
+        import scale
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            expected = b"gguf" + scale.np.array([1.,-2.],dtype="<f4").tobytes()
+            digest = sha256(expected).hexdigest()
+            meta = dict(offsets={"w":4},size=len(expected),digest=digest)
+            (p/"pins").write_text(json.dumps(dict(gguf_sha256=digest)))
+            for nested in (False,True):
+                folder = p/str(nested)
+                source = folder/"8b" if nested else folder
+                source.mkdir(parents=True)
+                (folder/"prefix.bin").write_bytes(b"gguf")
+                (folder/"layout.json").write_text(json.dumps(meta))
+                shards = {"w":scale.np.array([0x3f80,0xc000],dtype="<u2")}
+                with patch.object(scale,"MANIFEST",p/"pins"), patch.object(
+                        scale,"shards",return_value=shards) as load:
+                    scale.restore(folder)
+                    load.assert_called_once_with(source)
+                    with self.assertRaises(FileExistsError):
+                        scale.restore(folder)
+                self.assertEqual((folder/"8b-f32.gguf").read_bytes(),expected)
+
     def test_strict_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/"output"

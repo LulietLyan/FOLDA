@@ -1,6 +1,6 @@
 # 生命周期约束下的分块与流水调度
 
-[求解器](../../compiler/folda/pipeline.py) · [穷举测试](../../compiler/test_pipeline.py) · [逐进程结果](../../results/pipeline/timings.csv) · [模型请求](../../results/pipeline/model.csv) · [复算](report.py)
+[求解器](../../compiler/folda/pipeline.py) · [穷举测试](../../compiler/tests/test_pipeline.py) · [逐进程结果](../../results/pipeline/timings.csv) · [模型请求](../../results/pipeline/model.csv) · [复算](report.py)
 
 2026 年 12 月 15 日。研究问题是能否同时选择切分边界、相邻块的执行重叠方式和临时地址，使完整前向更快。当前的证据支持将分组查询注意力（GQA）按键值组分块接入模型。**尚无证据表明联合搜索优于强固定方案。**
 

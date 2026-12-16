@@ -1,5 +1,5 @@
 import unittest
-from folda.group_schedule import Schedule,select,candidates
+from phase_selection_report import Schedule,select,candidates
 
 
 class GroupScheduleTests(unittest.TestCase):

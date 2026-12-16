@@ -2,6 +2,8 @@
 
 [SMEPilot §4.2、图 6 和图 12(b)](https://arxiv.org/pdf/2606.16332) 将注意力分为两个矩阵阶段和中间的 Softmax。每块按 $QK^\top\to\mathrm{Softmax}\to PV$ 的依赖执行。独立块能让 SME 的矩阵工作与 CPU 的向量工作重叠。论文在 M4 Pro、长度 4096 的注意力消融中给出 98.1 ms 与取消流水的 202.7 ms。这个比值只衡量该配置下的注意力。它没有测量我们的 M4、序列长度、线程预算或整模型。
 
+当前编译器使用[逐行自动分块](range.md)。本页保留早期三种计划的对照数据和复算方法。
+
 ## 以前的结果是否退化
 
 - [早期七个合成读数图](../../paper/data/performance.csv)在 M4 相对 PyTorch、TorchInductor、Independent 分别为 1.7785×、1.5966×、1.2119×。[固定数学表示后改实现](../../results/demand_space/fixed.csv)相对原版 FOLDA 为 1.9184×。[原生读数复测](../../results/native/readouts.csv)前七个对应图相对同后端 Independent 为 1.2297×，相对同轮库方案为 2.0161×。不同轮输入有变化，不把这些数字连乘或当作同一二进制回归。新五个残差图的 1.074× 计量的是另一批完整前向，分母也不同。
@@ -27,9 +29,9 @@ M4 24 GiB，macOS 26.4，Apple Clang 21。固定 llama.cpp 0da2b84、CPU 四线�
 
 相同原生分块下，开启重叠单组为 1.285×，整模型预填充仅 1.003×。从库流水过渡到原生流水时，先替换 Softmax 增加约 72.4 ms，再替换矩阵乘增加约 36.8 ms。这是沿给定替换顺序的差值，有交互的可能。第一轮 NumPy 的矩阵参考计算报告浮点状态警告，归档的误差有限。随后改用不经优化矩阵乘的逐项 einsum 复核，两长度与捕获结果的 FP32 误差至多 $2.24\times10^{-7}$，FP64 至多 $1.48\times10^{-7}$。
 
-## 把固定分块纳入求解
+## 历史对照中的三个固定计划
 
-设 $G$ 个独立键值组，$W$ 个执行线程，模式 $s$ 每条通道占用 $c_s$ 个线程，一组的完整实测时间为 $t_s$。外层[选择器](../../compiler/folda/group_schedule.py)根据可同时处理的组数定价。
+设 $G$ 个独立键值组，$W$ 个执行线程，模式 $s$ 每条通道占用 $c_s$ 个线程，一组的完整实测时间为 $t_s$。外层[成本复算](phase_selection_report.py)根据可同时处理的组数定价。
 
 $$
 L_s=\min(G,\lfloor W/c_s\rfloor),\qquad
@@ -39,7 +41,7 @@ $$
 
 $b_s$ 为单通道分数工作区字节数，可选预算只限制该部分。同步为每通道一线程，流水为两线程。这里采用最大合法通道数，未建模共享带宽、线程等待、复制重排和不等长组。$\hat T_s$ 是组计算阶段的排序依据，不预测绝对整模型耗时。
 
-[校准](phase_price.py)只使用原生单组输入，分别测固定 128 行同步、等块双缓冲流水 wave、变块流水 joint。每种方案先验地位相同。三个顺序种子，每个五次预热、25 次正式测量。校验不通过的计划不可选。$G=1$ 时两个长度都选 wave。$G=8,W=4$ 时，512 词元的 sync128、wave 和 joint 单组时间约为 1.361、0.960、0.982 ms。前者两轮完成整层，其余需要四轮。预测组计算阶段分别为 2.722、3.840、3.929 ms，模型因此选择 sync128。若两线程流水要在这一近似下获胜，单组要快过同步两倍。128 词元也选 sync128。两长度含参考计算的离线校准分别约 35.6、367.0 ms，求解分别约 31.5、25.0 μs。
+这次校准只使用原生单组输入，分别测固定 128 行同步、等块双缓冲流水 wave、变块流水 joint。每种方案先验地位相同。三个顺序种子，每个五次预热、25 次正式测量。校验不通过的计划不可选。$G=1$ 时两个长度都选 wave。$G=8,W=4$ 时，512 词元的 sync128、wave 和 joint 单组时间约为 1.361、0.960、0.982 ms。前者两轮完成整层，其余需要四轮。预测组计算阶段分别为 2.722、3.840、3.929 ms，模型因此选择 sync128。若两线程流水要在这一近似下获胜，单组要快过同步两倍。128 词元也选 sync128。两长度含参考计算的离线校准分别约 35.6、367.0 ms，求解分别约 31.5、25.0 μs。
 
 ### 冻结策略后复测
 
@@ -66,10 +68,8 @@ bash benchmarks/native/phase_build.sh "$BASE"
 bash benchmarks/native/phase_run.sh
 VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$PYTHON" -B benchmarks/native/phase_group.py
 shasum -a 256 benchmarks/native/phase_group.py >> audit/manifest
-bash benchmarks/native/phase_select.sh
-bash benchmarks/native/phase_repeat.sh
 ```
 
-第一次实验的编译及记录版本是 5c9280a。当前版增加选择、重放和 einsum 参考检查。初测与自动选择在同一个独立工作目录顺序执行。每个目录只写一次。重新校准时需要全新的工作目录。生成的 selection/policy.json 也可作为 inject.py 的第三个参数交给新的原生部署构建，运行时设置 FOLDA_PIPELINE=auto。当前策略特化到上述两种长度、8 个键值组和四线程，其他配置需重新测量与生成。单独设置环境变量不会为未注入策略的旧二进制添加自动选择。
+上述步骤采集执行阶段对照。用 `python -B benchmarks/native/phase_report.py RAW/audit` 从这批记录导出，省略路径则复算公开数据。原始实验版本为 `f81b5c7`。
 
-在独立工作树用 `python -B benchmarks/native/phase_report.py RAW/audit` 和 `python -B benchmarks/native/phase_selection_report.py RAW` 依次导出，两次运行目录为 RAW/selection 与 RAW/repeat/selection。无参数执行从公开归档复算。归档不含模型、词元、完整服务日志或输出向量，仅含计时、误差上界、调度标记、校准记录和构建摘要。
+历史三方案选择使用独立校准和两次预填充。其[复算程序](phase_selection_report.py)保留当时的成本公式、调度表校验和数值检查，运行 `python -B benchmarks/native/phase_selection_report.py` 即可从公开归档重算两轮结果。若要重新采集这项已结束的实验，在独立工作树使用提交 `8b4d5f4` 中的流程。新实验使用[逐行分块和模型内校准](range.md)，无需先运行老选择器。

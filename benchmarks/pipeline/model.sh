@@ -23,7 +23,7 @@ clang++ -O3 -std=c++17 -Illama-src/include -Illama-src/ggml/include \
 ./capture > capture.log 2>&1
 shasum -a 256 inputs/* > inputs.sha256
 mkdir -p compiler benchmarks
-cp -R "$repo/compiler/folda" "$repo/compiler/arm_cpu" "$repo/compiler/test_pipeline.py" compiler/
+cp -R "$repo/compiler/folda" "$repo/compiler/arm_cpu" "$repo/compiler/tests/test_pipeline.py" compiler/
 cp -R "$repo/benchmarks/pipeline" benchmarks/
 PYTHON="$py" FOLDA_TIGHT=0 bash benchmarks/pipeline/run.sh
 mkdir integration

@@ -78,7 +78,8 @@ def write_map(folder):
 
 def restore(folder):
     meta = json.loads((folder/"layout.json").read_text())
-    data = shards(folder)
+    # The download layout keeps shards under 8b/. Donau stages them beside layout.json.
+    data = shards(folder/"8b" if (folder/"8b").is_dir() else folder)
     path = folder/"8b-f32.gguf"
     with path.open("xb") as f:
         f.write((folder/"prefix.bin").read_bytes())

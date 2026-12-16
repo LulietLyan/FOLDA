@@ -1,6 +1,6 @@
 # 一个中间张量至少需要多少个线性读数
 
-[实验与结论](README.md) · [算法对照](related.md) · [有理数实现](../compiler/folda/demand_space.py) · [验证用例](../compiler/test_demand_space.py)
+[实验与结论](README.md) · [算法对照](related.md) · [有理数实现](../compiler/folda/demand_space.py) · [验证用例](../compiler/tests/test_demand_space.py)
 
 ## 先规定允许的表示
 

@@ -41,9 +41,6 @@ void measure(llama_model *model,int n,std::ofstream &out) {
     std::vector<Mode> order={{"library","upstream"},{"native","sync128"},{"native","joint"},
                              {"native","wave"},{"native","auto"}};
 #include "range_modes.inc"
-#elif defined(FOLDA_SELECTION)
-    std::vector<Mode> order={{"library","upstream"},{"native","sync128"},{"native","joint"},
-                             {"native","wave"},{"native","auto"}};
 #else
     std::vector<Mode> order={{"library","upstream"},{"library","sync128"},{"library","joint"},
         {"library","blocked"},{"scalar","joint"},{"native","joint"},{"native","blocked"},{"native","sync128"}};
@@ -109,8 +106,6 @@ int main() {
     std::ofstream out("survey/samples.csv");
 #elif defined(FOLDA_RANGE)
     std::ofstream out("range_eval/samples.csv");
-#elif defined(FOLDA_SELECTION)
-    std::ofstream out("selection/samples.csv");
 #else
     std::ofstream out("audit/samples.csv");
 #endif

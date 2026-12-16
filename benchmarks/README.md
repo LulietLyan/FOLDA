@@ -1,9 +1,12 @@
 # 测量与复现
 
-公开数据只需在仓库根目录执行 `python3 -B results/verify.py`。重新采样请为每次运行建立独立的空目录，避免覆盖归档。
+在已安装 PyTorch 和 NumPy 的环境中，从仓库根目录运行 `python -B benchmarks/check.py`，会依次执行编译器测试、各实验测试和公开复算。只复算公开数据可执行 `python3 -B results/verify.py`。重新采样请为每次运行建立独立的空目录，避免覆盖归档。
 
 | 研究问题 | 测量入口 | 结果与解释 |
 |---|---|---|
+| 自动分块离实测最快还有多远 | [求解与测量](native/range.md) · [只做选择](native/range.sh) | [逐长度](../results/native/range.csv) · [预填充](../results/native/range-prefill.csv) |
+| 多分支投影如何选择共享宽度和执行方式 | [联合编译](native/heads.md) | [执行与复用](../results/native/heads.csv) |
+| 多个区域如何分配计算和临时空间 | [FX 图求解](native/graph.md) | [整图复测](../results/native/graph-confirm.csv) |
 | 原生读数、矩阵乘法与协同执行 | [运行协议](native/README.md) · [脚本](native/run.sh) | [结果](../results/native/) |
 | 主表、固定秩消融、原生注意力 | [M4 驱动](paper/run.sh) · [协议](paper/protocol.py) | [论文实验](../paper/README.md) |
 | 跨设备执行方式选择 | [设备校准](paper/transfer.sh) | [设备对照](../paper/transfer.md) |
@@ -11,6 +14,7 @@
 | 计算表示搜索 | [投影及对照](forms/README.md) | [M4](../results/forms/M4-summary.csv) · [深超](../results/forms/Linux-summary.csv) |
 | KernelBench Level 2 | [逐题执行](kernelbench/README.md) · [复测](deployment/kernelbench.sh) | [逐题表](../results/kernelbench/level2.csv) |
 | llama.cpp 与 Qwen3-4B | [上游部署](deployment/README.md) · [接入与实测](pipeline/README.md) | [服务请求](../results/pipeline/model.csv) |
+| 4B 与 8B 分阶段测量 | [测量协议](paper/README.md) | [4B](../results/pipeline/stages.csv) · [8B](../results/pipeline/qwen8/stages.csv) |
 
 ## 深超作业
 

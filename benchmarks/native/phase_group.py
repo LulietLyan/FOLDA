@@ -10,7 +10,7 @@ import numpy as np
 from phase_build import barriers,ROOT
 
 
-def run(test,lib,*,pricing=False):
+def run(test,lib):
     n = test["shape"][0]
     inputs = ROOT/"experiments/pipeline/inputs"
     q,k,v,y = [np.fromfile(inputs/f"{n}-0-{name}.bin","f").reshape(-1,128) for name in "qkvy"]
@@ -31,7 +31,7 @@ def run(test,lib,*,pricing=False):
     pointers = [x.ctypes.data for x in (ranges,q,k,v,out,space,scales)]
     I,P = ct.c_int,ct.c_void_p
     workers,keep,methods = [],[],{}
-    for backend in (("native",) if pricing else ("library","scalar","native")):
+    for backend in ("library","scalar","native"):
         create = getattr(lib,f"audit_{backend}_create_queue")
         destroy = getattr(lib,f"audit_{backend}_destroy_queue")
         forward = getattr(lib,f"audit_{backend}_attention")
@@ -40,12 +40,12 @@ def run(test,lib,*,pricing=False):
         forward.argtypes = [P]+[I]*4+[P]*9
         queue = create(8)
         workers.append((destroy,queue))
-        for mode in (("joint","wave","sync128") if pricing else ("joint","blocked","serial","sync128")):
+        for mode in ("joint","blocked","serial","sync128"):
             plan = test["plans"]["joint" if mode in ("serial","blocked") else mode]
             events = barriers(plan["steps"]) if mode=="blocked" else plan["steps"]
             steps,tiles = np.array(events,"i"),np.array(plan["tiles"],"i")
             keep.extend((steps,tiles))
-            args = (queue if mode in ("joint","blocked","wave") else None,1,0,128,len(steps),
+            args = (queue if mode in ("joint","blocked") else None,1,0,128,len(steps),
                     steps.ctypes.data,tiles.ctypes.data,*pointers)
             methods[backend+"."+mode] = lambda f=forward,a=args:f(*a)
 
@@ -57,11 +57,10 @@ def run(test,lib,*,pricing=False):
             result[name] = [float(np.max(np.abs(out-r))) for r in refs]
         return result
 
-    if not pricing:
-        assert lib.audit_library_set_blas_mode(1)==1
+    assert lib.audit_library_set_blas_mode(1)==1
     pre = verify()
     raw = []
-    for seed in ((50207,50221,50227) if pricing else (48109,48121,48131,48157,48163)):
+    for seed in (48109,48121,48131,48157,48163):
         rng = Random(seed)
         times = {k:[] for k in methods}
         keys = list(methods)

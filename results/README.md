@@ -2,6 +2,17 @@
 
 主文图表、表格与逐次计时统一保存在 [paper/](../paper/README.md)。在仓库根目录运行 `python3 -B results/verify.py` 即可用 Python 标准库复算主文及本页的计时汇总。该命令检查归档的误差值，重新计算模型输出仍需要权重和输入。
 
+## 原生执行与自动选择
+
+| 问题 | 结果 | 复现说明 |
+|---|---|---|
+| 自动分块离实测最快有多远 | [逐长度](native/range.csv) · [对照图](native/range-gap.pdf) · [36 层预填充](native/range-prefill.csv) | [逐行分块](../benchmarks/native/range.md) |
+| 共享投影如何编译到 Arm | [读数](native/readouts.csv) · [多分支](native/heads.csv) · [整图](native/graph-confirm.csv) | [分支](../benchmarks/native/heads.md) · [整图](../benchmarks/native/graph.md) |
+| 原生矩阵乘法与流水各贡献多少 | [GEMM](native/gemm.csv) · [后端与流水](native/phase-m4.csv) · [旧三方案](native/phase-selection.csv) | [原生算子](../benchmarks/native/README.md) · [历史对照](../benchmarks/native/phases.md) |
+| 真实服务包含哪些时间 | [4B](pipeline/stages.csv) · [8B](pipeline/qwen8/stages.csv) | [分阶段测量](../benchmarks/paper/README.md) |
+
+全扫描与复测采用不同候选集合。预填充和完整请求分开统计，投影降秩不能解释注意力执行带来的变化。压缩归档保存逐次计时、误差上界和运行配置。
+
 ## 共享表示与分阶段对照
 
 [实验方法和数值边界](../benchmarks/demand_space/README.md) · [双平台对照](demand_space/comparison.csv) · [输入指纹](demand_space/fixtures.csv)

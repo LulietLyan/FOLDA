@@ -8,13 +8,7 @@
 python -B results/verify.py
 ```
 
-在具备 PyTorch 的环境运行五个测试集。主实验、迁移与既有原始归档的复算见[论文数据](../../paper/README.md)及[迁移记录](../../paper/transfer.md)。
-
-```sh
-for suite in compiler benchmarks/demand_space benchmarks/deployment benchmarks/paper benchmarks/pipeline; do
-    python -B -m unittest discover -s "$suite" -p 'test_*.py' || exit
-done
-```
+在具备 PyTorch 和 NumPy 的环境运行 `python -B benchmarks/check.py` 检查全部测试及公开数据。主实验与迁移复算见[论文数据](../../paper/README.md)及[迁移记录](../../paper/transfer.md)。
 
 ## Level 2 原题和派生图
 
@@ -78,6 +72,8 @@ python -B benchmarks/deployment/scale.py map "$D"
 python -B benchmarks/deployment/scale.py refs "$D"
 python -B benchmarks/demand_space/qwen8.py "$D/8b" "$FORMAL" "$D/scale8"
 ```
+
+若已保留原始分片、`prefix.bin` 和 `layout.json`，可用 `python -B benchmarks/deployment/scale.py restore "$D"` 恢复校验和一致的 FP32 文件。分片可位于 `$D/8b` 或与偏移表同目录，已有输出不会被覆盖。
 
 最后一条重做模素数满秩证明及首层输入。公开记录只提供维度和证明摘要，轻量复算不重建逆矩阵。将 scale8 下的 inputs 和 inputs.sha256 复制到 M4 的独立运行目录，在其中执行 `SUITES=gqa bash benchmarks/paper/run.sh`。保存的 8B 组输出与 FP32 参考使用相同公式。该局部测量使用 SME/SME2 和 Accelerate。整模型服务使用另一套实现。
 
