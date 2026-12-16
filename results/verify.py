@@ -177,7 +177,8 @@ if __name__ == "__main__":
                     str(ROOT.parent/"paper"/"data")], check=True)
     subprocess.run([sys.executable, "-B", str(BENCH/"pipeline"/"report.py"),
                     str(ROOT/"pipeline")], check=True)
-    for script in ("paper/supplement.py","pipeline/stage_report.py"):
+    for script in ("paper/supplement.py","pipeline/stage_report.py","demand_space/tile_report.py",
+                   "demand_space/fixed_report.py"):
         subprocess.run([sys.executable, "-B", str(BENCH/script)], check=True)
     subprocess.run([sys.executable, "-B", str(BENCH/"pipeline"/"stage_report.py"), "--8b"], check=True)
     check_service_inputs()

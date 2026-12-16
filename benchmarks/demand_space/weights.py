@@ -71,7 +71,7 @@ def certificate(bits):
     raise ArithmeticError("inconclusive, do not infer rank deficiency")
 
 
-def main(base, out):
+def gguf_reader(base):
     sys.path.insert(0,str(base/"llama-src/gguf-py"))
     import gguf
     reader = gguf.GGUFReader(str(base/"qwen3-4b-f32.gguf"))
@@ -88,6 +88,11 @@ def main(base, out):
             raise ValueError("weight hash mismatch")
         return bits
 
+    return read
+
+
+def main(base, out):
+    read = gguf_reader(base)
     writer = csv.writer(out,lineterminator="\n")
     writer.writerow(["layer","rows","outputs","inputs","minor","prime","minor_sha256","inverse_sha256"])
     for layer in (0,17,35):

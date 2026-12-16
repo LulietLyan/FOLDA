@@ -15,6 +15,7 @@ class ReadoutSearch:
         if type(module) is not Statistics or module.training:
             raise ValueError("requires a frozen Statistics module")
         self.module = module
+        self.proof = proof
         self.vector_plans = vector_plans
         packed = module.packed
         self.count, columns = packed.shape
