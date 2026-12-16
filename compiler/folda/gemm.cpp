@@ -97,14 +97,14 @@ void neon(int k,int w,const float *a,const float *b,float *c,size_t ldc) {
 struct FoldaGemm {
     int m,n,k,w,mr,nr;
     std::vector<float> a,b;
-    bool init(int rows,int cols,int depth,int tb,const float *x,int ld) {
+    bool init(int rows,int cols,int depth,int tb,const float *x,int ld,bool bank=false) {
         if (rows<=0 || cols<=0 || depth<=0 || unsigned(tb)>1 ||
             !x || ld<(tb ? depth : cols)) return false;
         m=rows; n=cols; k=depth;
         w=std::max(8,2*folda_sme_lanes());
         mr=ceil_div(m,w); nr=ceil_div(n,w);
         if (size_t(mr)*nr>INT32_MAX) return false;
-        a.resize(size_t(mr)*k*w);
+        if (!bank) a.resize(size_t(mr)*k*w);
         b.resize(size_t(nr)*k*w);
         pack(b.data(),x,ld,n,k,w,tb);
         return true;
@@ -118,6 +118,13 @@ FoldaGemm *folda_pack(int m,int n,int k,int tb,const float *b,int ldb) {
     } catch (...) {}
     return nullptr;
 }
+FoldaGemm *folda_bank(int m,int n,int k,const float *weight) {
+    try {
+        auto plan=std::make_unique<FoldaGemm>();
+        if (plan->init(m,n,k,1,weight,k,true)) return plan.release();
+    } catch (...) {}
+    return nullptr;
+}
 void folda_free(FoldaGemm *plan) { delete plan; }
 
 namespace {
@@ -127,7 +134,7 @@ struct Restore {
     const float *bias;
     float *output;
 
-    void rows(const float *z,int start,int count) const {
+    void rows(const float *z,int start,int count,int base=0) const {
         for (int h=0;h<q;++h) {
             int index[8],terms=0;
             double weights[8];
@@ -141,7 +148,7 @@ struct Restore {
             auto offset=bias+h*d;
             for (int i=start;i<start+count;++i) {
                 auto dst=output+(size_t(h)*m+i)*d;
-                auto src=z+size_t(i)*n;
+                auto src=z+size_t(i-base)*n;
                 if (terms==1 && weights[0]==1.) {
                     for (int l=0;l<d;++l) dst[l]=src[index[0]+l]+offset[l];
                 } else {
@@ -158,18 +165,23 @@ struct Restore {
 
 int execute(FoldaGemm *plan,int ta,const float *a,int lda,float *c,int ldc,
                   float alpha,float beta,int workers,int matrix,int axis,int parts,
-            const Restore *restore) {
+            const Restore *restore,float *external=nullptr) {
     if (!plan || !a || !c || unsigned(ta)>1 || workers<1 || workers>64 ||
-        unsigned(matrix)>unsigned(workers) || unsigned(axis)>3) return -1;
+        unsigned(matrix)>unsigned(workers) || unsigned(axis)>4) return -1;
     auto &g=*plan;
     int w=g.w, total=g.mr*g.nr;
+    if (g.a.empty()!=(external!=nullptr)) return -1;
+    bool stream=axis==4;
+    if (stream && (!external || !restore || (matrix && matrix!=workers))) return -1;
+    auto left=external ? external : g.a.data();
     if (lda<(ta ? g.m : g.k) || ldc<g.n) return -1;
     if (matrix && 2*folda_sme_lanes()!=w) return -2;
     if (!matrix || axis==3) parts=0;
     else if (matrix==workers) parts=total;
     else if (axis!=3 && (parts<1 || parts>=total)) return -1;
-    if (axis==2 && (matrix!=workers || workers>g.mr)) return -1;
-    if (axis!=2) pack(g.a.data(),a,lda,g.m,g.k,w,!ta);
+    if (axis==2 && matrix!=workers) return -1;
+    if ((axis==2 || stream) && workers>g.mr) return -1;
+    if (axis!=2 && !stream) pack(left,a,lda,g.m,g.k,w,!ta);
     // Restore a row panel as soon as it is complete under exclusive ownership.
     const bool local=axis==2 || (workers==1 && axis==0);
     std::atomic<int64_t> next(0);
@@ -197,7 +209,7 @@ int execute(FoldaGemm *plan,int ta,const float *a,int lda,float *c,int ldc,
         int first=base+int(int64_t(length)*rank/count);
         int last=base+int(int64_t(length)*(rank+1)/count);
         alignas(64) float tmp[128*128]; // architectural SVL <= 2048 bits
-        if (axis==2) {
+        if (axis==2 || stream) {
             first=int(int64_t(g.mr)*id/workers)*g.nr;
             last=int(int64_t(g.mr)*(id+1)/workers)*g.nr;
         }
@@ -210,13 +222,14 @@ int execute(FoldaGemm *plan,int ta,const float *a,int lda,float *c,int ldc,
             int i=axis==1 ? t%g.mr : t/g.nr, j=axis==1 ? t/g.mr : t%g.nr;
             ++t;
             int rows=std::min(w,g.m-i*w),cols=std::min(w,g.n-j*w);
-            auto lhs=g.a.data()+size_t(i)*w*g.k;
+            auto lhs=left+size_t(stream ? id : i)*w*g.k;
             // A row-panel is private in this schedule. The same worker packs
             // it just before use, so other workers can compute concurrently.
-            if (axis==2 && !j)
+            if ((axis==2 || stream) && !j)
                 pack(lhs,a+size_t(i)*w*(ta ? 1 : lda),lda,rows,g.k,w,!ta);
             auto rhs=g.b.data()+size_t(j)*w*g.k;
-            auto dst=c+size_t(i)*w*ldc+j*w;
+            auto panel=c+size_t(stream ? id : i)*w*ldc;
+            auto dst=panel+j*w;
             bool direct=rows==w && cols==w && alpha==1 && beta==0;
             auto out=direct ? dst : tmp;
             if (sme) folda_outer(g.k,lhs,rhs,out,direct ? ldc : w);
@@ -225,7 +238,8 @@ int execute(FoldaGemm *plan,int ta,const float *a,int lda,float *c,int ldc,
                 auto &v=dst[size_t(r)*ldc+s];
                 v=alpha*tmp[r*w+s]+(beta==0 ? 0.f : beta*v);
             }
-            if (restore && local && j==g.nr-1) restore->rows(c,i*w,rows);
+            if (restore && (local || stream) && j==g.nr-1)
+                restore->rows(panel,i*w,rows,i*w);
         }
     };
     std::thread pool[63];
@@ -244,7 +258,7 @@ int execute(FoldaGemm *plan,int ta,const float *a,int lda,float *c,int ldc,
 #if defined(__linux__) && defined(FOLDA_BIND_TEAM)
     if (sched_setaffinity(0,sizeof(original),&original) || failed) return -4;
 #endif
-    if (restore && !local) restore->rows(c,0,g.m);
+    if (restore && !local && !stream) restore->rows(c,0,g.m);
     return 0;
 }
 }
@@ -261,6 +275,20 @@ int folda_heads(FoldaGemm *plan,const float *x,float *scratch,float *output,
         plan->n%d || plan->n/d>q || int64_t(q)*d>INT32_MAX) return -1;
     Restore restore{plan->m,plan->n,q,d,decoder,bias,output};
     return execute(plan,0,x,plan->k,scratch,plan->n,1,0,workers,matrix,axis,parts,&restore);
+}
+
+int folda_arena(FoldaGemm *plan,const float *x,float *workspace,long long elements,
+                float *output,int q,int d,const double *decoder,const float *bias,
+                int workers,int matrix,int axis,int parts) {
+    if (!plan || !workspace || !output || !decoder || !bias || q<1 || q>8 || d<1 ||
+        !plan->a.empty() || workers<1 || workers>64 || elements<0 ||
+        plan->n%d || plan->n/d>q || int64_t(q)*d>INT32_MAX) return -1;
+    int w=plan->w;
+    size_t a=size_t(axis==4 ? workers : plan->mr)*w*plan->k;
+    size_t z=(axis==4 ? size_t(workers)*w : size_t(plan->m))*plan->n;
+    if (a+z>size_t(elements)) return -5;
+    Restore restore{plan->m,plan->n,q,d,decoder,bias,output};
+    return execute(plan,0,x,plan->k,workspace+a,plan->n,1,0,workers,matrix,axis,parts,&restore,workspace);
 }
 
 int folda_prefix(FoldaGemm *plan,int rows,int n,int k,const float *a,float *c) {

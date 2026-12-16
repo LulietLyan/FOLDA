@@ -17,6 +17,12 @@ int folda_execute(FoldaGemm *plan, int ta, const float *a, int lda, float *c, in
 int folda_heads(FoldaGemm *plan, const float *x, float *scratch, float *output,
                 int q, int d, const double *decoder, const float *bias,
                 int workers, int matrix, int axis, int parts);
+// Packed weights only. The calling graph owns one arena shared across
+// sequential calls. Axis 4 streams row panels through private worker slices.
+FoldaGemm *folda_bank(int m,int n,int k,const float *weight);
+int folda_arena(FoldaGemm *plan,const float *x,float *workspace,long long elements,
+                float *output,int q,int d,const double *decoder,const float *bias,
+                int workers,int matrix,int axis,int parts);
 // Process a shorter row tile against the same packed B; one worker.
 int folda_prefix(FoldaGemm *plan, int rows, int n, int k, const float *a, float *c);
 // Dynamic B, single worker, per-thread reusable storage. engine -1 auto, 0 NEON, 1 SME.
