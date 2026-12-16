@@ -231,3 +231,25 @@ def regular(domain,rates):
     if score(domain,cuts,rates)!=total:
         raise ArithmeticError("invalid regular cost")
     return dict(cuts=cuts,height=h,ticks=total)
+
+
+def probes(d):
+    """O(log M) calibration shapes, including aligned and partial matrix tiles."""
+    limit = min(d.rows,d.slot//d.tokens)
+    heights = {limit,max(1,limit-1)}
+    s = d.tile
+    while s<=limit:
+        heights.update((s,max(1,s-1)))
+        s *= 2
+    return sorted(heights)
+
+
+def finalists(d,rates):
+    plans = {}
+    for p in (0,1):
+        for name,solver in (("free",optimize),("equal",regular)):
+            result = solver(d,rates[p])
+            identity = (p,tuple(result["cuts"]))
+            if identity not in plans:
+                plans[identity] = dict(name=name+str(p),pipeline=p,**result)
+    return list(plans.values())

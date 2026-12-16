@@ -5,7 +5,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/"compiler/folda"))
-from row_range import Domain,optimize,regular
+from row_range import Domain,probes,finalists
 from graph_cost import fit
 
 TRAIN = (80,160,288,416,480)
@@ -16,17 +16,6 @@ SLOT = 65536  # 1 MiB total FP32 scores over four workers
 
 def domain(n,t):
     return Domain(n,HEADS,t,SLOT)
-
-
-def probes(d):
-    """O(log M) calibration shapes, including aligned and partial matrix tiles."""
-    limit = min(d.rows,d.slot//d.tokens)
-    heights = {limit,max(1,limit-1)}
-    s = d.tile
-    while s<=limit:
-        heights.update((s,max(1,s-1)))
-        s *= 2
-    return sorted(heights)
 
 
 def train(records,tile):
@@ -41,19 +30,13 @@ def train(records,tile):
     return [fit(points[p]) for p in (0,1)]
 
 
-def finalists(d,rates):
-    plans = {}
-    for p in (0,1):
-        for name,solver in (("free",optimize),("equal",regular)):
-            result = solver(d,rates[p])
-            identity = (p,tuple(result["cuts"]))
-            if identity not in plans:
-                plans[identity] = dict(name=name+str(p),pipeline=p,**result)
-    return list(plans.values())
-
-
 def pick(plans,trial):
-    legal = [p for p in plans if all(0<=x<1.e-4 for x in trial["errors"][p["name"]])]
+    def valid(name):
+        errors = trial["errors"][name]
+        times = trial["times"][name]
+        return (len(errors)==6 and all(0<=x<1.e-4 for x in errors)
+                and len(times)>2 and all(type(t)==int and t>0 for t in times))
+    legal = [p for p in plans if valid(p["name"])]
     if not legal:
         raise ValueError("all finalists failed validation")
     return min(legal,key=lambda p:(median(trial["times"][p["name"]][2:]),p["ticks"],p["name"]))

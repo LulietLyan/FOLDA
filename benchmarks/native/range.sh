@@ -41,4 +41,4 @@ if grep -Eiq 'Accelerate|blas|[sd]gem[mv]|vDSP' sweep/deps; then exit 1; fi
 shasum -a 256 inputs/*.bin compiler/folda/{row_range.py,graph_cost.py,gemm*,row_queue.h} \
     benchmarks/native/{range.sh,range_run.py,range_team.cpp,range_policy.py,schedules.json} \
     benchmarks/pipeline/portable.cpp sweep/native.so >sweep/manifest
-"$py" -Bu benchmarks/native/range_run.py
+"$py" -Bu benchmarks/native/range_run.py "$@"

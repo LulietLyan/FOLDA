@@ -1,4 +1,5 @@
 """Price, freeze and independently test integer attention partitions."""
+import argparse
 import ctypes as ct
 from hashlib import sha256
 import json
@@ -84,9 +85,7 @@ class Fixture:
         return dict(n=self.d.tokens,digest=self.digest,seed=seed,times=values,errors=errors)
 
 
-def main(team):
-    old = {t["shape"][0]:t for t in json.loads((ROOT/"benchmarks/native/schedules.json").read_bytes())["tests"]
-           if len(t["shape"])==5}
+def main(team,lengths,validate):
     print("tile",TILE,"numpy",np.__version__,flush=True)
     train_rows = []
     start = now()
@@ -101,7 +100,7 @@ def main(team):
     save("prices",dict(training=train_rows,rates=rates,tile=TILE,calibration_ns=now()-start,numpy=np.__version__))
     # All choices frozen before any exhaustive measurement.
     frozen = {}
-    for n in TEST:
+    for n in lengths:
         f = Fixture(n)
         start = now()
         menu = finalists(f.d,rates)
@@ -112,7 +111,11 @@ def main(team):
         frozen[n] = dict(menu=menu,trial=trial,choice=choice["name"],solve_ns=priced-start,pilot_ns=now()-priced)
         print("choice",n,choice["name"],choice["cuts"],flush=True)
     save("frozen",frozen)
-    for n in TEST:
+    if not validate:
+        return
+    old = {t["shape"][0]:t for t in json.loads((ROOT/"benchmarks/native/schedules.json").read_bytes())["tests"]
+           if len(t["shape"])==5}
+    for n in lengths:
         f = Fixture(n)
         row = frozen[n]
         entries = catalog(f.d,row["menu"],old.get(n))
@@ -133,8 +136,15 @@ def main(team):
 if __name__=="__main__":
     if not __debug__:
         raise RuntimeError("requires assertions")
-    team = LIB.range_team(WORKERS,SLOT,HEADS*max(TRAIN+TEST))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--select-only",type=int,nargs="*",metavar="N",
+                        help="stop before validation scans, optionally specify lengths from the capture")
+    args = parser.parse_args()
+    lengths = tuple(args.select_only or TEST)
+    if min(lengths)<1 or max(lengths)>512 or len(set(lengths))!=len(lengths):
+        parser.error("expected distinct lengths in [1,512] for this input fixture")
+    team = LIB.range_team(WORKERS,SLOT,HEADS*max(TRAIN+lengths))
     try:
-        main(team)
+        main(team,lengths,args.select_only is None)
     finally:
         LIB.range_release(team)

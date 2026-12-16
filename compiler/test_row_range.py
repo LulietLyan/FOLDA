@@ -3,7 +3,7 @@ import itertools
 import random
 import unittest
 
-from folda.row_range import Domain,price,score,optimize,regular
+from folda.row_range import Domain,price,score,optimize,regular,probes,finalists
 
 
 def reference(d,rates):
@@ -65,6 +65,25 @@ class IntegerPartitions(unittest.TestCase):
                 self.assertEqual((equal["ticks"],equal["height"]),
                                  min((score(d,d.uniform(h),rates),h) for h in heights))
                 self.assertLessEqual(p["ticks"],equal["ticks"])
+
+    def test_portable_nomination(self):
+        # Identical hardware capabilities and calibration yield identical schedules.
+        # Only the supplied price vector can change the ordering of execution modes.
+        for t in (4,8,16,32,64):
+            for heads in (1,3,4,7):
+                d = Domain(37,heads,t,900)
+                rates = [[0,0,800,50,1,1,1,0],[0,1,80,3,1,3,2,0]]
+                self.assertTrue(set(probes(d))<=set(d.feasible_heights()))
+                plans = finalists(d,rates)
+                self.assertEqual(plans,finalists(d,rates))
+                self.assertTrue(2<=len(plans)<=4)
+                self.assertEqual({p["pipeline"] for p in plans},{0,1})
+                self.assertEqual(len({(p["pipeline"],p["cuts"]) for p in plans}),len(plans))
+                swapped = finalists(d,rates[::-1])
+                for p in plans:
+                    self.assertEqual(p["ticks"],score(d,p["cuts"],rates[p["pipeline"]]))
+                    self.assertTrue(any(q["cuts"]==p["cuts"] and q["ticks"]==p["ticks"]
+                                        and q["pipeline"]!=p["pipeline"] for q in swapped))
 
     def test_not_a_grid(self):
         d = Domain(23,3,8,23*7)

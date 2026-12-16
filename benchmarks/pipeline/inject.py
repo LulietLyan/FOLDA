@@ -11,6 +11,24 @@ def table(name, kind, data):
         "{" + ",".join(map(str, row)) + "}" for row in data) + "};\n"
 
 
+def partitions(policy,n):
+    """Reconstruct legal events from boundaries. Never inject external offsets."""
+    if not policy or "partitions" not in policy:
+        return {}
+    sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"compiler/folda"))
+    from row_range import Domain
+    d = Domain(n,4,policy["tile"],policy["slot"])
+    result = {}
+    for label,cuts in policy["partitions"][str(n)].items():
+        if label not in ("free0","free1","equal0","equal1"):
+            raise ValueError("unrecognized partition name")
+        if not isinstance(cuts,list) or len(cuts)>d.rows or d.slot>=2**28:
+            raise ValueError("invalid partition")
+        pipeline = label.endswith("1")
+        result[label] = (d.lower(cuts,pipeline),pipeline)
+    return result
+
+
 def emit(source,policy=None):
     if policy is not None:
         if (policy["source"]!=hashlib.sha256(source.read_bytes()).hexdigest() or
@@ -22,18 +40,19 @@ def emit(source,policy=None):
         if len(test["shape"]) != 5:
             continue
         n = test["shape"][0]
+        generated = partitions(policy,n)
         if policy is not None:
             choice = policy["choices"][str(n)]
-            if choice not in ("joint","wave","sync128"):
+            if choice not in (generated if generated else ("joint","wave","sync128")):
                 raise ValueError("invalid automatic schedule")
             match += (f'#ifdef FOLDA_NATIVE\nif (n=={n} && !std::strcmp(mode,"auto")) '
                       f'return &{choice}_{n};\n#endif\n')
-        for mode in ("joint","wave","sync128"):
-            p = test["plans"][mode]
+        modes = {key:(test["plans"][key],key!="sync128") for key in ("joint","wave","sync128")}
+        for mode,(p,pipeline) in {**modes,**generated}.items():
             name = f"{mode}_{n}"
             code += table("steps_"+name, "Event", p["steps"])
             code += table("tiles_"+name, "Tile", p["tiles"])
-            flag = "false" if mode=="sync128" else "true"
+            flag = "true" if pipeline else "false"
             code += (f"static Schedule {name}={{{n},{p['extent']},{len(p['steps'])},"
                      f"steps_{name},tiles_{name},{flag}}};\n")
             match += f'if (n=={n} && !std::strcmp(mode,"{mode}")) return &{name};\n'

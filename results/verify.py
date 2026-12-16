@@ -180,7 +180,7 @@ if __name__ == "__main__":
     for script in ("paper/supplement.py","pipeline/stage_report.py","demand_space/tile_report.py",
                    "demand_space/fixed_report.py","demand_space/joint_report.py","native/verify.py",
                    "native/head_report.py","native/graph_report.py",
-                   "native/phase_report.py","native/phase_selection_report.py"):
+                   "native/phase_report.py","native/phase_selection_report.py","native/range_report.py"):
         subprocess.run([sys.executable, "-B", str(BENCH/script)], check=True)
     subprocess.run([sys.executable, "-B", str(BENCH/"pipeline"/"stage_report.py"), "--8b"], check=True)
     check_service_inputs()
