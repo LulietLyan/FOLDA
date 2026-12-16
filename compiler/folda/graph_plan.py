@@ -12,7 +12,8 @@ from torch import nn, fx
 
 from .arena import Bank, describe
 from .demand_space import factor
-from .graph_cost import options, solve
+from .graph_cost import Shape, options, solve
+from .graph_bound import proven,split_floor,validate_prices
 from .head_space import alternatives, certificate
 from .native_linear import _check
 
@@ -35,7 +36,7 @@ def _regions(gm):
     for node in gm.graph.nodes:
         if node.op in ("placeholder","output"):
             continue
-        if "out" in node.kwargs or "dtype" in node.kwargs:
+        if "out" in node.kwargs or "dtype" in node.kwargs or any(isinstance(a,torch.dtype) for a in node.args):
             raise ValueError("unsupported effect or dtype")
         if node.op=="call_function" and node.target in _FUNCTIONS:
             continue
@@ -54,6 +55,8 @@ def _regions(gm):
             if type(op) in _MODULES:
                 continue
         raise ValueError("unsupported FX operation",str(node.target))
+    if any(not n.users for n in gm.graph.nodes if n.op not in ("output","placeholder")):
+        raise ValueError("eliminate dead operations before lowering")
     if not families:
         raise ValueError("no projections")
     index = {n:i for i,n in enumerate(gm.graph.nodes)}
@@ -145,15 +148,18 @@ class _Region:
                 pass  # Direct computation remains legal.
         return cls(group,dims[0],weights,bias,space)
 
-    def candidates(self,index,model,policy,plans,specs):
+    def candidates(self,index,model,policy,plans,specs,*,skip_full=False):
         q,d,k = self.weights.shape
         full = (1<<q)-1
         for mask in range(1,full+1):
-            if policy in ("whole","rank") and mask!=full:
+            if skip_full and mask==full:
+                continue
+            if policy in ("whole","rank","direct_whole") and mask!=full:
                 continue
             ids = tuple(j for j in range(q) if mask>>j&1)
             sub = None
-            if (policy!="independent" and len(ids)>1 and self.space is not None
+            if (policy not in ("independent","independent_bounded","direct_whole") and
+                    len(ids)>1 and self.space is not None
                     and 0<self.space.width<q):
                 sub = factor([self.space.decoder[j] for j in ids])
             for layout in alternatives(len(ids),sub):
@@ -230,14 +236,15 @@ class CompileError(RuntimeError):
 
 
 @torch.inference_mode()
-def compile_graph(gm,validation,device,model,*,calls,budget_bytes=None,policy="predict"):
+def compile_graph(gm,validation,device,model,*,calls,budget_bytes=None,policy="bounded"):
     """No target timings. Numerical rejection retries direct native plans once."""
     start = now()
-    if (policy not in ("predict","whole","rank","independent") or
+    if (policy not in ("bounded","predict","whole","rank","independent","independent_bounded") or
             type(calls)!=int or calls<1 or
             (budget_bytes is not None and (type(budget_bytes)!=int or budget_bytes<0))):
         raise ValueError("invalid objective")
     device.check()
+    validate_prices(model)
     if any(model.get(k)!=v for k,v in device.signature().items()):
         raise ValueError("calibration does not match target")
     inputs = validation if isinstance(validation,tuple) else (validation,)
@@ -251,22 +258,40 @@ def compile_graph(gm,validation,device,model,*,calls,budget_bytes=None,policy="p
     ref64 = copy.deepcopy(gm).double()(*(x.double() for x in inputs))
     peak = activation_peak(gm.graph.nodes,groups,tracer.shapes)
     before = now()
-    regions = [_Region.read(gm,g,tracer.shapes,policy!="independent") for g in groups]
+    direct = policy in ("independent","independent_bounded")
+    regions = [_Region.read(gm,g,tracer.shapes,not direct) for g in groups]
     stats = dict(analysis_ref_ns=before-start,certificate_ns=now()-before,activation=peak,
                  policy=policy,calls=calls,budget=budget_bytes,attempts=[],
                  ranks=[r.space.width if r.space else None for r in regions])
-    for method in ([policy,"independent"] if policy!="independent" else [policy]):
+    retry = "independent_bounded" if policy=="bounded" else "independent"
+    for method in ([policy] if direct else [policy,retry]):
         before = now()
         plans,specs,table = {},[],[]
+        proofs = []
         for i,r in enumerate(regions):
-            choices = list(r.candidates(i,model,method,plans,specs))
-            table.append((len(r.nodes),choices))
+            q = len(r.nodes)
+            # Cost dominance alone cannot prove feasibility with a budget.
+            if method in ("bounded","independent_bounded") and q>1 and budget_bytes is None:
+                independent = method=="independent_bounded"
+                choices = list(r.candidates(i,model,"direct_whole" if independent else "whole",plans,specs))
+                whole = min(c.cost(calls) for c in choices)
+                _,d,k = r.weights.shape
+                full = Shape(r.m,k,q,d,q,0,0)
+                rank = q if independent else stats["ranks"][i]
+                floor = split_floor(full,rank,model,calls)
+                skip = proven(whole,floor)
+                proofs.append(dict(region=i,whole=whole,floor=floor,pruned=skip))
+                if not skip:
+                    choices.extend(r.candidates(i,model,method,plans,specs,skip_full=True))
+            else:
+                choices = list(r.candidates(i,model,method,plans,specs))
+            table.append((q,choices))
         search = now()
         limit = None if budget_bytes is None else budget_bytes-peak
         label = None if limit is not None and limit<0 else solve(table,calls,limit)
         after = now()
         step = dict(method=method,enumerate_ns=search-before,solve_ns=after-search,
-                    candidates=sum(len(opts) for _,opts in table),specs=specs)
+                    candidates=sum(len(opts) for _,opts in table),specs=specs,proofs=proofs)
         stats["attempts"].append(step)
         if label is None:
             raise CompileError("no feasible validated native cover",stats)

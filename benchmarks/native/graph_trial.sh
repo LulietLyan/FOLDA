@@ -2,8 +2,11 @@
 # Use the calibration binary and model from graph/. New Linux allocation via Donau.
 set -euo pipefail
 umask 077
-mkdir trial
-exec >trial/job.log 2>&1
+dir=trial
+if [[ ${FOLDA_PRUNE:-0} == 1 ]]; then dir=prune; fi
+if [[ ${FOLDA_CONFIRM:-0} == 1 ]]; then dir=confirm; fi
+mkdir "$dir"
+exec >"$dir/job.log" 2>&1
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
 if [[ $(uname) == Darwin ]]; then
     py=${PYTHON:-python3}
@@ -20,5 +23,9 @@ else
 fi
 shasum -a 256 -c graph/manifest
 shasum -a 256 compiler/folda/{graph_plan,demand_space}.py benchmarks/native/graph_trial.py \
-    graph/model.json > trial/manifest
-"$py" -Bu benchmarks/native/graph_trial.py
+    graph/model.json > "$dir/manifest"
+shasum -a 256 compiler/folda/graph_bound.py >> "$dir/manifest"
+if [[ $dir != trial ]]; then
+    shasum -a 256 benchmarks/native/graph_"$dir".py >> "$dir/manifest"
+fi
+"$py" -Bu benchmarks/native/graph_"$dir".py
