@@ -1,4 +1,10 @@
-# 一个中间张量至少需要多少个线性读数
+# FOLDA 统一理论中的需求空间
+
+[当前算法](../docs/algorithm.md)
+
+本章只定义统一理论中的语义需求层。它回答中间张量需要哪些独立信息，后端内核、面板生命周期、线程和空间计划由统一计划层继续处理。
+
+## 一个中间张量至少需要多少个线性读数
 
 [实验与结论](README.md) · [算法对照](related.md) · [有理数实现](../compiler/folda/demand_space.py) · [验证用例](../compiler/tests/test_demand_space.py)
 
