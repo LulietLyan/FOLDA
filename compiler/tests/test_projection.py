@@ -11,7 +11,7 @@ class ProjectionTests(unittest.TestCase):
             for packed in (True,False):
                 for loop in ("rows","columns"):
                     src,meta = compile(self.op,options=dict(
-                        projection=kind,panel=packed,loop=loop))
+                        projection=kind,panel=packed,loop=loop,library="self"))
                     self.assertEqual(meta["stages"],["graph","tiles","cpp"])
                     self.assertEqual(meta["za_tiles"],tiles)
                     self.assertEqual(meta["x_passes"],passes)
@@ -21,11 +21,11 @@ class ProjectionTests(unittest.TestCase):
                     self.assertEqual(src.count("svmopa_"),4*tiles*(1 if kind=="paired" else 2))
                     self.assertEqual(src.index("for(int j=")<src.index("for(int i="),loop=="columns")
                     self.assertIn("work+m*R+(i+r)*R+j+",src)
-                    self.assertLess(src.index("gate_rows"),src.index("mm_accelerate"))
+                    self.assertLess(src.index("gate_rows"),src.index("mm_self"))
 
     def test_padding(self):
         for kind,calls in (("separate",2),("joined",1)):
-            src,meta = compile(self.op,options=dict(projection=kind,pad=32))
+            src,meta = compile(self.op,options=dict(projection=kind,pad=32,library="accelerate"))
             self.assertEqual(src.count("cblas_sgemm"),calls)
             self.assertEqual(meta["weight_floats"],128*(384+32*calls))
             self.assertIn(f",{384//calls+32},0,",src)
