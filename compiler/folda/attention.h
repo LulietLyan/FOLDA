@@ -39,14 +39,11 @@ inline void prefix_softmax(int first,int rows,int width,float* scores,
         int len=first+r+1;
         float* src=scores+r*width;
         float mx,sum;
-        vDSP_maxv(src,1,&mx,len);
-        float shift=-mx;
-        vDSP_vsadd(src,1,&shift,tmp,1,len);
-        vDSP_vsmul(tmp,1,&invsqrt,tmp,1,len);
-        vvexpf(src,tmp,&len);
-        vDSP_sve(src,1,&sum,len);
-        scales[r]=1.f/sum;
-        if constexpr(!Late)vDSP_vsmul(src,1,scales+r,src,1,len);
+        std::copy_n(src,len,tmp);
+        self_softmax_scaled(tmp,len,invsqrt,scales+r);
+        std::copy_n(tmp,len,src);
+        if constexpr(!Late)
+            for(int j=0;j<len;j++)src[j]*=scales[r];
         std::fill(src+len,src+width,0.f);
     }
 }
@@ -89,7 +86,7 @@ void attention(Args a){
         keys64(s,d,a.w,keys);
         panel64(s,d,a.extra,values);
     }else if constexpr(!NativeTranspose){
-        vDSP_mtrans(a.w,1,keys,1,d,s);
+        self_transpose(s,d,a.w,d,keys,s);
     }
     for(int first=0;first<s;first+=step){
         int rows=std::min(s-first,step);
@@ -98,8 +95,7 @@ void attention(Args a){
         float* y=a.y+first*d;
         if constexpr(MM==nullptr)product<true>(rows,d,end,d,query,keys,scores,tmp);
         else if constexpr(NativeTranspose)
-            cblas_sgemm(CblasRowMajor,CblasNoTrans,CblasTrans,rows,end,d,
-                        1,query,d,a.w,d,0,scores,end);
+            self_sgemm_nt(rows,end,d,query,d,a.w,d,scores,end);
         else if(end==s)MM(rows,d,end,query,keys,scores);
         else{
             // Compact-B-only libraries cannot express the stride of K^T.
@@ -115,7 +111,8 @@ void attention(Args a){
         if constexpr(MM==nullptr)product<true>(rows,end,d,s,scores,values,y,tmp);
         else MM(rows,end,d,scores,a.extra,y);
         if constexpr(Late){
-            for(int r=0;r<rows;r++)vDSP_vsmul(y+r*d,1,scales+r,y+r*d,1,d);
+            for(int r=0;r<rows;r++)
+                for(int j=0;j<d;j++)y[r*d+j]*=scales[r];
         }
     }
 }
