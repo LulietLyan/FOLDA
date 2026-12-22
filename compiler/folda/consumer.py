@@ -128,7 +128,7 @@ def emit(region):
     """Generate a vector epilogue or a reduced, double-accumulating projection."""
     vectors = []
     if region.reduction:
-        return '#include "folda/contract.h"\n', vectors
+        return '#include "folda/self_hosted.h"\n#include "folda/contract.h"\n', vectors
     steps = []
     if region.bias is not None:
         steps.append("v=vaddq_f32(v,vld1q_f32(b+j));")
@@ -171,7 +171,7 @@ extern "C" void prepare(int n,int k,float* w,float* p){
 extern "C" void compute(int sme,int m,int n,int k,float* x,float* w,float* b,float** vec,float* y,float* tmp){
     if(n%4)std::abort();
     if(sme)blocked<256,0,true>(m,k,n,x,w,y,tmp);
-    else cblas_sgemm(CblasRowMajor,CblasNoTrans,CblasTrans,m,n,k,1,x,k,w,k,0,y,n);
+    else folda::self_sgemm_nt(m,n,k,x,k,w,k,y,n);
     Job job{m,n,y,b,vec};
     dispatch_apply_f(4,DISPATCH_APPLY_AUTO,&job,Job::run);
 }
