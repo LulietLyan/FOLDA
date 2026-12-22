@@ -2,6 +2,8 @@
 
 主文图表、表格与逐次计时统一保存在 [paper/](../paper/README.md)。在仓库根目录运行 `python3 -B results/verify.py` 即可用 Python 标准库复算主文及本页的计时汇总。该命令检查归档的误差值，重新计算模型输出仍需要权重和输入。
 
+当前 Apple M4 GEMM 体积扫描保存在 [gemm/](gemm/summary.md)。复算命令为 `python3 -B benchmarks/gemm/summarize.py`。
+
 ## 原生执行与自动选择
 
 [布局与迁移](../benchmarks/native/transfer.md)提供[独立提示单层对照](native/transfer-layer.csv)、[重排分项](native/transfer-stages.csv)、[新长度扫描](native/transfer-holdout.csv)、[重复扫描](native/transfer-repeat.csv)和[整模型时间及回本次数](native/transfer-model.csv)。
