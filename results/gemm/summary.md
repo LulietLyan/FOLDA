@@ -4,7 +4,7 @@
 
 计时：只取稳定运行窗口。每点在打包后以 5000 ms 为上限。比值：`100 * t_Accelerate / t_method`。高于 100 表示该方法快于 Accelerate。
 
-FOLDA 使用当前统一价格选择器：packed 矩形、packed GEMV 与 live 行主序进入同一候选积，额外 worker 支付团队唤醒，绑定计划缓存已选调度。运行方法见 [GEMM 体积实验](../../benchmarks/gemm/README.md)。
+FOLDA 按 README 中的 GEMM 模型选择面板矩形、面板 GEMV 或行主序调度。运行方法见 [GEMM 体积实验](../../benchmarks/gemm/README.md)。
 
 ## 全体积
 
