@@ -4,7 +4,11 @@
 
 namespace folda {
 inline void gemv(int k,int n,const float* x,const float* w,float* y){
+#ifdef FOLDA_EXTERNAL_REFERENCE
     cblas_sgemv(CblasRowMajor,CblasTrans,k,n,1.f,w,n,x,1,0.f,y,1);
+#else
+    folda::self_gemv_t(k,n,x,w,y);
+#endif
 }
 
 // Read four contiguous slices of raw weights and accumulate in increasing K.
