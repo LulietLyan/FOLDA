@@ -1,7 +1,7 @@
 Steady-window GEMM volume protocol, Apple M4, current FOLDA selector, 5 s point cap
 
 Question
-Measure the current FOLDA selector against Apple Accelerate and MpGEMM over the same (M, N, K) volume. The selector prices packed rectangular SME/NEON, packed GEMV and the serial live row-major layout with one physical formula, including team wakeup and schedule caching.
+Measure the current FOLDA selector against Apple Accelerate and MpGEMM over the same (M, N, K) volume. The selector prices packed rectangular SME/NEON, packed GEMV and the serial row-major layout with the model in the repository README.
 
 Platform
 Apple M4. Experiment host: ssh mac.
