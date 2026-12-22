@@ -6,9 +6,9 @@ FOLDA 是一个面向 Arm CPU 的实验性编译框架，主要研究深度学�
 
 编译器根据下游算子的需求确定需要保留的中间结果，结合设备校准数据选择布局和执行方式，减少重复计算和数据搬运。
 
-当前算法见[语义需求、资源生命周期与自有 GEMM 计划](docs/algorithm.md)。Accelerate、OpenBLAS 和 MpGEMM 仅作为外部对照，FOLDA 主计划要求具备独立的 Arm 后端执行路径。
+矩阵乘法使用 FOLDA 的 SME、NEON、GEMV 和行主序内核。Accelerate、OpenBLAS 和 MpGEMM 只用于对照实验。
 
-自托管路径在 Apple M4 上的编译、数值和动态依赖检查见[验证记录](results/native/self-hosted-m4-validation.md)。体积扫描的构建、计时和绘图见 [GEMM 体积实验](benchmarks/gemm/README.md)。
+体积扫描的构建、计时和绘图见 [GEMM 体积实验](benchmarks/gemm/README.md)。
 
 ## 实验结果
 
@@ -69,21 +69,55 @@ $$
 
 [布局成本模型](compiler/folda/row_layout.py)综合矩阵补齐、数据搬运和线程并发，比较逐块打包与跨块复用、同步与流水执行。流水方式允许 CPU 计算上一块的 Softmax 时，SME 同时计算下一块的注意力分数。设备离线校准后，无需试跑目标提示或在模型内部校准。
 
-### GEMM 选择与执行
+### GEMM 模型与调度
 
-稠密 GEMM 由 FOLDA 自有数据流执行。`folda_pack` 绑定不可变 B，同时保存调用方原始 B。`folda_choose_schedule_ex` 在 packed 矩形、packed GEMV 和 live 行主序候选中，用同一物理价格选出 worker、SME 数、调度轴和 K-block。`folda_execute_auto` 复用绑定计划上的调度缓存。
+稠密 GEMM 计算 \(C=\alpha AB+\beta C\)。`folda_pack` 把不可变的 B 整理成宽度 \(W=\max(8,2L)\) 的面板，并保留调用方原始 B。Apple M4 的流式 FP32 向量长度为 \(L=16\)，因此 \(W=32\)。选择器 `folda_choose_schedule_ex` 枚举合法候选，`folda_execute_auto` 执行代价最低的调度；同一绑定计划在相同 worker 预算下复用该调度。
 
-每个候选的价格为
+候选包括四类。
+
+1. 面板矩形路径。A 整理成 32 宽面板。SME 对有效矩形激活 \(1\times 1\)、\(1\times 2\)、\(2\times 1\) 或 \(2\times 2\) 个 ZA tile；没有 SME 时走同一面板上的 NEON 内核。尾块只写有效元素。
+2. 面板 GEMV。仅当 \(M=1\) 或 \(N=1\)。\(M=1\) 把 A 收成紧凑 \(K\) 向量，worker 沿 \(N\) 切开；\(N=1\) 保留面板 A，worker 沿 \(M\) 切开。
+3. 行主序路径。仅当 \(N>1\)。直接读取调用方 A 和原始 B，按 4 行以及 8 宽、4 宽、标量余数写回有效矩形。该路径只使用一个 worker。
+4. 私有 K 分块。当一个 tile 面板超过 512 KiB 时，可以把 \(K\) 切成 1024 的私有块，在私有累加器中归约后再写回。
+
+每个候选使用同一价格
 
 $$
-T=\max(T_{\mathrm{compute}},T_{\mathrm{DRAM}},T_{\mathrm{chain}})+T_{\mathrm{launch}}+T_{\mathrm{stream}}+T_{K}+T_{\mathrm{contention}}+T_{\mathrm{pack}}+T_{\mathrm{wake}}
+T=\max(T_{\mathrm{compute}},T_{\mathrm{DRAM}},T_{\mathrm{chain}})+T_{\mathrm{launch}}+T_{\mathrm{stream}}+T_{K}+T_{\mathrm{contention}}+T_{\mathrm{pack}}+T_{\mathrm{wake}}.
 $$
 
-SME、NEON、GEMV 和 live 使用各自的计算峰值，DRAM 屋顶共享 compulsory 工作集 \(Q=A+B+C\)。饱和团队规模随工作集连续变化。额外 worker 支付竞争代价和团队唤醒。packed 路径支付 A 面板整理；live 路径直接读取行主序操作数，并且只作为串行候选。完整定义见 [当前算法](docs/algorithm.md)。
+计算项按内核实际发出的工作量计价。SME 边按活动 ZA 拓扑发出 \(2 r_g c_g L^{2} K\)；NEON 按补齐后的 \(W\times W\) tile 计价；GEMV 按 \(2MNK\) 计价；行主序路径按 4×8、4×4 和标量余数计价。SME、NEON、GEMV 和行主序使用各自的计算峰值。
+
+DRAM 项使用必须经过内存的字节
+
+$$
+Q=A+B+C.
+$$
+
+\(M=1\) 的 GEMV 把 A 收成紧凑 \(K\) 向量。循环顺序改变复用次数，\(Q\) 保持不变。饱和 worker 数随工作集连续变化：
+
+$$
+\phi(Q)=\bigl(1+(Q/Q_{1/2})^{\alpha}\bigr)^{-1},\qquad
+p_{\mathrm{sat}}(Q)=p_{\mathrm{DRAM}}+(p_{\mathrm{core}}-p_{\mathrm{DRAM}})\phi(Q).
+$$
+
+小工作集保留核峰值，大工作集收到共享 DRAM 峰值。超过 \(p_{\mathrm{sat}}(Q)\) 的 worker 按已达到的屋顶支付竞争代价。每个额外 worker 再支付一次唤醒与汇合，因此短计算留在单核上，除非并行节省超过该代价。
+
+面板超过 cache 时，计算屋顶计入溢出停顿；跨面板复用按 \(\sqrt{\mathrm{visits}-1}\) 增加停顿。面板路径支付 A 整理；\(M=1\) GEMV 只整理紧凑 \(K\) 向量；行主序路径不整理面板。行主序峰值随实际行列宽度收缩：
+
+$$
+P_{\mathrm{live}}(M,N)=P_{\mathrm{live}}^{0}\cdot\frac{\min(4,M)}{4}\cdot\frac{w(N)}{8},
+$$
+
+其中 \(N\ge 8\) 时 \(w=8\)，\(4\le N<8\) 时 \(w=4\)，否则 \(w=1\)。\(N=1\) 不能沿 \(N\) 向量化，因此留在 GEMV 或矩形候选中。GEMV 另计归约链：\(M=1\) 较短，\(N=1\) 较长。
+
+当前 M4 参数为：SME 2500 FLOP/ns，NEON 600 FLOP/ns，GEMV 与行主序基峰值 80 FLOP/ns，带宽 120 B/ns，\(Q_{1/2}=450\) MiB，\(\alpha=3.5\)，\(p_{\mathrm{DRAM}}=3.75\)，\(p_{\mathrm{core}}=8\)，竞争系数 0.20，复用停顿 0.005，A 整理 0.03 ns/byte，SME streaming \(80p\) ns，额外 worker 唤醒 1500 ns，GEMV 链分别为 0.15 ns（\(M=1\)）和 4.0 ns（\(N=1\)）。替换这些参数不改变候选集合。
+
+体积实验的 worker 预算为 10。实现见 [`gemm.cpp`](compiler/folda/gemm.cpp)、[`gemm_sme.cpp`](compiler/folda/gemm_sme.cpp) 和 [`gemm_plan.py`](compiler/folda/gemm_plan.py)。
 
 ### 原生执行与验证
 
-投影优化与注意力调度使用独立的编译入口。Arm 后端支持 NEON、SVE 和 SME 系列指令，根据设备能力和运行时向量长度选择原生内核。求解器的最优性限于给定候选和代价模型，实际性能通过独立计时检验。主生成路径默认使用自有后端。
+投影优化与注意力调度使用独立的编译入口。Arm 后端支持 NEON、SVE 和 SME 系列指令，根据设备能力和运行时向量长度选择内核。求解器的最优性限于给定候选和代价模型，实际性能通过独立计时检验。
 
 投影图在验证样本上分别与 FP32 原图和 FP64 参考比较，最大绝对误差均须小于 $10^{-4}$。共享方案未通过时，整图求解器重新选择独立计算方案并再次验证。
 
@@ -161,7 +195,6 @@ PYTHONPATH=compiler python3 -B -m folda \
 | 目录 | 说明 |
 |---|---|
 | `compiler/` | 编译器实现，包括计算图分析、变换及 Arm 原生代码生成。 |
-| `docs/` | 当前算法说明。 |
 | `examples/` | JSON 格式的计算图输入示例。 |
 | `benchmarks/` | 各项实验的构建、测试与评测程序。 |
 | `results/` | 实验数据、性能对照、数值校验及可视化结果。 |
@@ -171,7 +204,6 @@ PYTHONPATH=compiler python3 -B -m folda \
 
 ## 相关文档
 
-- [当前算法](docs/algorithm.md)
 - [编译器实现](compiler/README.md)
 - [GEMM 体积实验](benchmarks/gemm/README.md)
 - [计算表示搜索](benchmarks/forms/README.md)
