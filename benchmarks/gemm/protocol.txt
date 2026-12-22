@@ -1,0 +1,26 @@
+Steady-window GEMM volume protocol, Apple M4, current FOLDA selector, 5 s point cap
+
+Question
+Measure the current FOLDA selector against Apple Accelerate and MpGEMM over the same (M, N, K) volume. The selector prices packed rectangular SME/NEON, packed GEMV and the serial live row-major layout with one physical formula, including team wakeup and schedule caching.
+
+Platform
+Apple M4. Experiment host: ssh mac.
+Accelerate is single-threaded via BLASSetThreading and VECLIB_MAXIMUM_THREADS=1.
+MpGEMM uses the no-SVE archive. Primary MpGEMM interface is row_sgemm.
+FOLDA uses the current self-hosted gemm.cpp / gemm_sme.cpp,
+folda_choose_schedule_ex, and a maximum worker budget of 10. B is packed once
+before timing. The selected K-block is recorded with each shape.
+
+Shapes
+M, N, and K independently take 1, 2, 4, ..., 16384. Full Cartesian product: 3375 shapes.
+
+Timing
+FP32. Deterministic inputs. The timing driver is compiled with clang++ -O0. FOLDA kernels are compiled with clang++ -O2 -mcpu=apple-m4.
+The scan records only the stable running window. Each shape has a 5000 ms cap after packing.
+Percentage = 100 * t_Accelerate / t_method. 100 means parity. Values above 100 mean the named method is faster.
+
+Correctness
+Sampled maximum absolute and relative error against Accelerate. A result is valid if absolute error <= 2e-3 * sqrt(K) or relative error <= 2e-3.
+
+Figure
+The volume figures reuse the MpGEMM 3D layout: no title above the panels, Times New Roman, same panel captions, same color scale.
