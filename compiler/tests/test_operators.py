@@ -7,6 +7,9 @@ from folda.operators import Operator,generate,lower
 class Operators(unittest.TestCase):
     def test_plans(self):
         self.assertIn('Plan::packed,true,true',lower(Operator('rms_linear','a','packed',fuse=True)))
+        self.assertEqual(lower(Operator('gemm','a','self')), 'linear<Plan::self,false,false>')
+        self.assertIn('attention<256,true,nullptr,false,0>', lower(
+            Operator('causal','a','self',block=256,late=True)))
         self.assertIn('256,true,nullptr,false,2',lower(Operator(
             'causal','a','sme',block=256,late=True,partition='pairs')))
         with tempfile.TemporaryDirectory() as tmp:
