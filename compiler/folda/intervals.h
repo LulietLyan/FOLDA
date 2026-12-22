@@ -24,14 +24,7 @@ struct Job {
             auto span=j.ranges[r];
             auto src=row+(span.lo-j.left);
             int len=span.hi-span.lo;
-            float maximum,total;
-            vDSP_maxv(src,1,&maximum,len);
-            float shift=-maximum;
-            vDSP_vsadd(src,1,&shift,tmp,1,len);
-            vDSP_vsmul(tmp,1,&j.scale,tmp,1,len);
-            vvexpf(src,tmp,&len);
-            vDSP_sve(src,1,&total,len);
-            j.denom[r]=1.f/total;
+            self_softmax_scaled(src,len,j.scale,&j.denom[r]);
             std::fill(row,src,0.f);
             std::fill(src+len,row+j.width,0.f);
         }
@@ -73,7 +66,7 @@ void execute(int s,int d,int workers,const Range* ranges,const Tile* tiles,
         switch(op){
         case 0:
             if constexpr(SME)product<true>(m,d,n,d,q+a*d,keys+l*d,p,pack);
-            else cblas_sgemm(CblasRowMajor,CblasNoTrans,CblasTrans,m,n,d,1,q+a*d,d,k+l*d,d,0,p,n);
+            else self_sgemm_nt(m,n,d,q+a*d,d,k+l*d,d,p,n);
             break;
         case 1:
             job=Job{m,workers,n,l,scale,ranges+a,p,scratch,scales+a};
@@ -87,8 +80,9 @@ void execute(int s,int d,int workers,const Range* ranges,const Tile* tiles,
             break;
         case 3:
             if constexpr(SME)product<true>(m,n,d,s,p,values+l*64,y+a*d,pack);
-            else cblas_sgemm(CblasRowMajor,CblasNoTrans,CblasNoTrans,m,d,n,1,p,n,v+l*d,d,0,y+a*d,d);
-            for(int r=a;r<a+m;r++)vDSP_vsmul(y+r*d,1,scales+r,y+r*d,1,d);
+            else self_sgemm_nn(m,d,n,p,n,v+l*d,d,y+a*d,d);
+            for(int r=a;r<a+m;r++)
+                for(int h=0;h<d;h++)y[r*d+h]*=scales[r];
             break;
         }
         if constexpr(Trace)times[op]+=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-start).count();
