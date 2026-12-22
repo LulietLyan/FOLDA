@@ -16,6 +16,8 @@ FOLDA 的多消费者研究从冻结的 PyTorch FX 计算图推导共享线性�
 | 多个读者至少需要几个线性读数 | [逆向传播](folda/demand.py) · [精确消元](folda/demand_space.py) · [分组](folda/demand_groups.py) | [证明](../paper/theory.md) · [测试](tests/test_demand_space.py) |
 | 同一图怎样在不同设备选择执行方式 | [按形状和秩缓存的选择器](folda/readout_tuning.py) | [M4 与深超交叉复测](../paper/transfer.md) |
 | 怎样联合选择分块、执行重叠和地址 | [区间动态规划](folda/pipeline.py) · [穷举核对](tests/test_pipeline.py) | [Qwen3-4B 实机接入](../benchmarks/pipeline/README.md) |
+| 怎样在融合算子中联合选择后端、布局和面板生命周期 | [融合计划](folda/fused_plan.py) | [编译器测试](tests/test_fused_plan.py) |
+| 怎样统一价格 SME 面板、roofline、尾块和 GEMV | [物理 GEMM 模型](folda/gemm_model.md) · [计划器](folda/gemm_plan.py) | [计划器测试](tests/test_gemm_plan.py) |
 | 已分块任务何时可执行、何时能复用存储 | [行图](folda/row_graph.py) · [调度](folda/wave.py) · [队列](folda/row_queue.h) | [协作等待](../benchmarks/pipeline/README.md) |
 
 这些研究入口分别由对应驱动调用。JSON 入口不会自动运行所有实验变换。原版 llama.cpp 部署测量保留在[评测目录](../benchmarks/deployment/README.md)。
@@ -24,14 +26,14 @@ FOLDA 的多消费者研究从冻结的 PyTorch FX 计算图推导共享线性�
 
 [公共评测 v2](../benchmarks/kernelbench/README.md)新增一个可选的 PyTorch FX 前端。FX 用节点和数据依赖记录模型执行中的操作。原有 JSON 入口继续独立可用。
 
-1. [识别投影](folda/consumer.py)从 Linear 或静态权重转置的 matmul 向后遍历唯一使用者，记录通道向量、标量、激活和归约轴。只接受已知形状和广播方式。可合并的逐元素计算编译为一次 NEON 遍历，矩阵后端为 Accelerate 或 [SME](folda/blocked.h)。
+1. [识别投影](folda/consumer.py)从 Linear 或静态权重转置的 matmul 向后遍历唯一使用者，记录通道向量、标量、激活和归约轴。只接受已知形状和广播方式。可合并的逐元素计算编译为一次 NEON 遍历，矩阵后端使用 FOLDA 自有实现和 [SME](folda/blocked.h)。Accelerate 只作为显式外部基线。
 2. 若消费者只需要各行的和或均值，且中间链为仿射运算，直接生成[参数压缩和动态内积](folda/contract.h)。遇到非线性就停止归约改写。其他消费者在原图继续执行。
 3. [空间归约](folda/spatial.py)根据转置卷积索引和裁剪条件生成不重叠的输入区间。每区拥有独立的卷积核系数和，代码按实际边界生成。仅在固定推理参数下允许跨越批归一化。
 4. 通过 [FX 适配器](folda/torch_cpu.py)替换局部图，[原生构建器](../benchmarks/kernelbench/native.py)保存 C++、汇编和命令。调用前必须 prepare，重用期间不得修改权重。只用于连续 CPU FP32 输入和推理模式。权重、形状或设备变化后重新编译和准备。通过测试的运行环境为 Apple M4。现阶段只处理首个匹配区域，不能自动证明任意图的别名关系或浮点误差上界。
 
 ## 编译流程与边界
 
-1. [编译入口](folda/__main__.py)读取 JSON，解析矩阵尺寸、函数名称和候选选项。
+1. [编译入口](folda/__main__.py)读取 JSON，解析矩阵尺寸、函数名称和统一自有数据流的计划参数。
 2. [驱动](arm_cpu/driver.py)调用[后端](arm_cpu/backend.py)，检查输入和策略的合法性。
 3. [程序变换](arm_cpu/lowering.py)与[分块计划](arm_cpu/projection.py)决定投影组织、寄存器分配、权重准备和中间结果写回位置。
 4. 生成 functions.inc 和 metadata.json，前者给出 C++ 函数与调用表，后者记录各项选择。Clang 将其与[运行时](arm_cpu/runtime.h)及实验程序一起编译。
@@ -40,7 +42,9 @@ JSON 入口使用专用算子描述，尚未支持自动搜索任意程序。FOL
 
 ## SME 代码生成
 
-[后端](arm_cpu/backend.py)在普通库调用和 [SME 分块计划](arm_cpu/projection.py)之间选择。SME 路径使用 graph、tiles、cpp 三个阶段。由于输入明确指定为 SwiGLU，当前直接使用该算子的依赖关系。编译阶段决定每个输出块对应的分支、列号、ZA 分块、外积操作数次序和结果地址，生成 C++ 内建函数调用。Clang 在 M4 上生成机器指令。[运行时模板](arm_cpu/sme.h)处理静态权重重排、输入转置和 64 列下投影。
+[后端](arm_cpu/backend.py)生成 FOLDA 自有外积数据流和 [SME 分块计划](arm_cpu/projection.py)。SME 路径使用 graph、tiles、cpp 三个阶段。由于输入明确指定为 SwiGLU，当前直接使用该算子的依赖关系。编译阶段决定每个输出块对应的有效矩形、活动 ZA 拓扑、外积操作数次序和结果地址，生成 C++ 内建函数调用。Clang 在 M4 上生成机器指令。[运行时模板](arm_cpu/sme.h)处理静态权重重排、输入转置和 64 列下投影。Accelerate 和 OpenBLAS 只在显式外部基线构建中出现。
+
+SME 计划的能力记录包含实际 `svl_fp32`、ZA tile 数和 F32F32 外积能力。SME 内核使用连续 streaming region 处理多个 tile，每个 worker 保持独立 ZA 状态。M/N 方向边界按照有效矩形激活 `1×1`、`1×2`、`2×1` 或 `2×2` 个 ZA tile，M4 当前验证的流式 FP32 lane 数为 16。没有满足能力契约的设备保持相同的 tile 和面板顺序，转入 FOLDA 自有 NEON 或标量路径。
 
 | 选项 | 含义 |
 |---|---|
@@ -57,7 +61,7 @@ JSON 入口使用专用算子描述，尚未支持自动搜索任意程序。FOL
 
 [向量计划](arm_cpu/decode.py)与[内核](arm_cpu/decode.h)处理 M=1。vector 可选 blas、stream、tile。stream 直接读取原始行主序权重，tile 每次累加 64 列，可通过 panel 启用与 SME 相同的权重布局。tasks 设为 1、2、4 或 8，表示独立任务数。fuse_gate 使每个任务负责两路投影的对应列和门控，再等待所有任务完成后计算下投影。向量路径不拆分同一个输出的内积，独立运行时工作区为 4R 个浮点数。
 
-[混合图描述](../examples/mixed.json)用 switches 指定一个单行实现和一个通用实现。[编译器检查](arm_cpu/switch.py)双方的三组权重准备函数及其尺寸是否相同，再发射统一入口。用户只需准备一次权重，工作区按较大路径分配。生成的入口依据实际行数选择内核，选择规则仍由描述文件给定。当前依赖 macOS 的并行任务调度和向量指数库。
+[混合图描述](../examples/mixed.json)用 switches 指定一个单行实现和一个通用实现。[编译器检查](arm_cpu/switch.py)双方的三组权重准备函数及其尺寸是否相同，再发射统一入口。用户只需准备一次权重，工作区按较大路径分配。生成的入口依据实际行数选择内核，选择规则仍由描述文件给定。并行队列使用 macOS 的系统调度接口。矩阵乘法、转置、归一化和 Softmax 已有不依赖 Accelerate 的自有实现，外部向量库只用于显式对照路径。
 
 ## 复合算子后端
 
@@ -103,9 +107,12 @@ python3 -B -m unittest discover -s compiler -p 'test_decode.py'
 PYTHONPATH=compiler python3 -B -m folda examples/mixed.json /tmp/folda-mixed
 python3 -B -m unittest discover -s compiler -p 'test_arm_cpu.py'
 python3 -B -m unittest discover -s compiler -p 'test_projection.py'
+PYTHONPATH=compiler python3 -B -m unittest compiler.tests.test_gemm_plan compiler.tests.test_fused_plan
 PYTHONPATH=compiler python3 -B -m folda examples/layout.json /tmp/arm-layout
 PYTHONPATH=compiler python3 -B -m folda examples/swiglu.json /tmp/arm-projections
 ```
+
+当前 GEMM 体积实验在 Apple M4 上构建和计时，命令见 [benchmarks/gemm](../benchmarks/gemm/README.md)。
 
 ## 实验性多消费者变换
 
