@@ -1,6 +1,6 @@
 # Apple M4 GEMM 体积实验
 
-本实验在 Apple M4 上比较当前 FOLDA 选择器、单线程 Accelerate 和 MpGEMM。形状网格为 \(M,N,K\in\{1,2,4,\ldots,16384\}\)，共 3375 点。算法说明见 [当前算法](../../docs/algorithm.md)。协议见 [protocol.txt](protocol.txt)。归档数据见 [results/gemm](../../results/gemm/summary.md)。
+本实验在 Apple M4 上比较当前 FOLDA 选择器、单线程 Accelerate 和 MpGEMM。形状网格为 \(M,N,K\in\{1,2,4,\ldots,16384\}\)，共 3375 点。算法模型见仓库 [README](../../README.md)。协议见 [protocol.txt](protocol.txt)。归档数据见 [results/gemm](../../results/gemm/summary.md)。
 
 测量必须在 Apple M4 上进行。本仓库的编译和计时命令在 `ssh mac` 执行。
 
