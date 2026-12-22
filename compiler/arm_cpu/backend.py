@@ -37,7 +37,7 @@ class BaseBackend(metaclass=ABCMeta):
 @dataclass(frozen=True)
 class CPUOptions:
     projection: str = "separate"
-    library: str = "accelerate"
+    library: str = "self"
 
     panel: bool = False
     loop: str = "columns"
@@ -70,7 +70,7 @@ class CPUBackend(BaseBackend):
         if options.vector != "none":
             if options.vector not in ("blas", "stream", "tile"):
                 raise ValueError("Unknown decode kernel")
-            if (options.library != "accelerate" or options.projection != "separate"
+            if (options.library not in ("self","accelerate") or options.projection != "separate"
                     or options.loop != "columns" or options.handoff != "library"
                     or type(options.pad) is not int or options.pad != 0
                     or type(options.panel) is not bool or (options.panel and options.vector!="tile")):
@@ -80,8 +80,8 @@ class CPUBackend(BaseBackend):
             return options
         if options.tasks!=1 or options.fuse_gate:
             raise ValueError("Task options require a vector kernel")
-        if options.library not in ('accelerate','mpgemm','maxmul'):
-            raise ValueError("Unknown GEMM library")
+        if options.library not in ('self','accelerate','mpgemm','maxmul'):
+            raise ValueError("Unknown GEMM backend")
         if options.projection not in ('separate','joined','repack','sme32','sme64','paired'):
             raise ValueError("Unknown weight representation")
         native = options.projection in ("sme32", "sme64", "paired")
@@ -95,8 +95,8 @@ class CPUBackend(BaseBackend):
         if options.handoff not in ("library","repack","vertical","reverse"):
             raise ValueError("Unknown gate layout")
         if options.handoff!="library" and (
-                not native or not options.panel or options.library!="accelerate"):
-            raise ValueError("SME handoff needs panel weights and no library override")
+                not native or not options.panel or options.library not in ("self","accelerate")):
+            raise ValueError("SME handoff needs panel weights and a supported backend")
         return options
 
     def add_stages(self, stages, options):
