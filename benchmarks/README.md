@@ -4,6 +4,7 @@
 
 | 研究问题 | 测量入口 | 结果与解释 |
 |---|---|---|
+| 当前 FOLDA GEMM 选择器相对 Accelerate 与 MpGEMM | [体积实验](gemm/README.md) | [M4 体积结果](../results/gemm/summary.md) |
 | 自动分块离实测最快还有多远 | [求解与测量](native/range.md) · [只做选择](native/range.sh) | [逐长度](../results/native/range.csv) · [预填充](../results/native/range-prefill.csv) |
 | 多分支投影如何选择共享宽度和执行方式 | [联合编译](native/heads.md) | [执行与复用](../results/native/heads.csv) |
 | 多个区域如何分配计算和临时空间 | [FX 图求解](native/graph.md) | [整图复测](../results/native/graph-confirm.csv) |
