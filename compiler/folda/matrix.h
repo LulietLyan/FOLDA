@@ -1,9 +1,9 @@
 #pragma once
 #include <arm_sme.h>
 #include <arm_neon.h>
-#include <Accelerate/Accelerate.h>
 #include <cmath>
 #include <algorithm>
+#include "self_hosted.h"
 
 namespace folda {
 // Flat row-major FP32 storage. On the SME path k and n are multiples of
@@ -24,8 +24,7 @@ inline void panel64(int k,int n,const float* b,float* p){
 
 inline void inverse_rms(int m,int k,const float* x,float* scale){
     for(int i=0;i<m;i++){
-        float sum;
-        vDSP_svesq(x+i*k,1,&sum,k);
+        float sum=self_sum_squares(x+i*k,k);
         scale[i]=1.f/std::sqrt(sum/k+1e-6f);
     }
 }
@@ -106,7 +105,7 @@ static void product(int m,int k,int n,int panel_k,const float* x,const float* w,
     }
 }
 
-enum class Plan { library, raw, once, packed };
+enum class Plan { library, self, raw, once, packed };
 template<Plan P,bool Rms,bool Fuse,Matmul MM=nullptr>
 void linear(Args a){
     const int m=a.m,k=a.k,n=a.n;
@@ -119,6 +118,9 @@ void linear(Args a){
         else {normalize(a,temp,scale);x=temp;}
     }
     if constexpr(P==Plan::library)MM(m,k,n,x,a.w,a.y);
+    // The self-hosted plan treats a.w as immutable for the lifetime of the
+    // generated operator. Mutable weights must use a non-cached plan.
+    else if constexpr(P==Plan::self)self_mm(m,k,n,x,a.w,a.y);
     else{
         constexpr bool packed=P!=Plan::raw;
         if constexpr(P==Plan::once)panel64(k,n,a.w,a.panel);
