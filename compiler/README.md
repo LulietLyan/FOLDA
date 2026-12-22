@@ -17,7 +17,7 @@ FOLDA 的多消费者研究从冻结的 PyTorch FX 计算图推导共享线性�
 | 同一图怎样在不同设备选择执行方式 | [按形状和秩缓存的选择器](folda/readout_tuning.py) | [M4 与深超交叉复测](../paper/transfer.md) |
 | 怎样联合选择分块、执行重叠和地址 | [区间动态规划](folda/pipeline.py) · [穷举核对](tests/test_pipeline.py) | [Qwen3-4B 实机接入](../benchmarks/pipeline/README.md) |
 | 怎样在融合算子中联合选择后端、布局和面板生命周期 | [融合计划](folda/fused_plan.py) | [编译器测试](tests/test_fused_plan.py) |
-| 怎样统一价格 SME 面板、roofline、尾块和 GEMV | [物理 GEMM 模型](folda/gemm_model.md) · [计划器](folda/gemm_plan.py) | [计划器测试](tests/test_gemm_plan.py) |
+| 怎样按同一价格选择 SME 面板、GEMV 和行主序 GEMM | [计划器](folda/gemm_plan.py) · [README 中的模型](../README.md) | [计划器测试](tests/test_gemm_plan.py) |
 | 已分块任务何时可执行、何时能复用存储 | [行图](folda/row_graph.py) · [调度](folda/wave.py) · [队列](folda/row_queue.h) | [协作等待](../benchmarks/pipeline/README.md) |
 
 这些研究入口分别由对应驱动调用。JSON 入口不会自动运行所有实验变换。原版 llama.cpp 部署测量保留在[评测目录](../benchmarks/deployment/README.md)。
