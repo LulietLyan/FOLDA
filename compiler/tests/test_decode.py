@@ -23,7 +23,7 @@ class DecodeTests(unittest.TestCase):
             self.assertEqual(a[k],b[k])
 
     def test_blas(self):
-        code,_=compile(self.op,options=dict(vector="blas"))
+        code,_=compile(self.op,options=dict(vector="blas",library="accelerate"))
         self.assertEqual(code.count("folda::gemv("),3)
 
     def test_switch(self):
