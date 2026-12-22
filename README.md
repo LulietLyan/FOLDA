@@ -6,10 +6,15 @@ FOLDA 是一个面向 Arm CPU 的实验性编译框架，主要研究深度学�
 
 编译器根据下游算子的需求确定需要保留的中间结果，结合设备校准数据选择布局和执行方式，减少重复计算和数据搬运。
 
+当前算法见[语义需求、资源生命周期与自有 GEMM 计划](docs/algorithm.md)。Accelerate、OpenBLAS 和 MpGEMM 仅作为外部对照，FOLDA 主计划要求具备独立的 Arm 后端执行路径。
+
+自托管路径在 Apple M4 上的编译、数值和动态依赖检查见[验证记录](results/native/self-hosted-m4-validation.md)。体积扫描的构建、计时和绘图见 [GEMM 体积实验](benchmarks/gemm/README.md)。
+
 ## 实验结果
 
 | 实验 | 平台及结果 |
 |---|---|
+| GEMM 体积，\(M,N,K\in\{1,2,4,\ldots,16384\}\) | Apple M4，3375 点。FOLDA 相对单线程 Accelerate 的几何平均为 71.37%，同一次扫描的 MpGEMM 为 64.88%。\(N,K\ge 256\) 子体积上 FOLDA 为 119.76%。 |
 | 多消费者投影 | Apple M4，在 7 个受控合成图上，共享计算相对独立计算的几何平均加速为 1.21×。 |
 | KernelBench Level 2 | Apple M4，100 个原题中，33 个部分生成的程序通过数值校验，4 个未通过，63 个回退到框架执行。 |
 | llama.cpp 预填充 | 相对上游实现，Apple M4 上的 Qwen3-4B 在 512 词元时加速 1.400×，鲲鹏上的 Qwen3-8B 在 157 词元时加速 1.047×。 |
@@ -64,9 +69,21 @@ $$
 
 [布局成本模型](compiler/folda/row_layout.py)综合矩阵补齐、数据搬运和线程并发，比较逐块打包与跨块复用、同步与流水执行。流水方式允许 CPU 计算上一块的 Softmax 时，SME 同时计算下一块的注意力分数。设备离线校准后，无需试跑目标提示或在模型内部校准。
 
+### GEMM 选择与执行
+
+稠密 GEMM 由 FOLDA 自有数据流执行。`folda_pack` 绑定不可变 B，同时保存调用方原始 B。`folda_choose_schedule_ex` 在 packed 矩形、packed GEMV 和 live 行主序候选中，用同一物理价格选出 worker、SME 数、调度轴和 K-block。`folda_execute_auto` 复用绑定计划上的调度缓存。
+
+每个候选的价格为
+
+$$
+T=\max(T_{\mathrm{compute}},T_{\mathrm{DRAM}},T_{\mathrm{chain}})+T_{\mathrm{launch}}+T_{\mathrm{stream}}+T_{K}+T_{\mathrm{contention}}+T_{\mathrm{pack}}+T_{\mathrm{wake}}
+$$
+
+SME、NEON、GEMV 和 live 使用各自的计算峰值，DRAM 屋顶共享 compulsory 工作集 \(Q=A+B+C\)。饱和团队规模随工作集连续变化。额外 worker 支付竞争代价和团队唤醒。packed 路径支付 A 面板整理；live 路径直接读取行主序操作数，并且只作为串行候选。完整定义见 [当前算法](docs/algorithm.md)。
+
 ### 原生执行与验证
 
-投影优化与注意力调度使用独立的编译入口。Arm 后端支持 NEON、SVE 和 SME 系列指令，根据设备能力和运行时向量长度选择原生内核。求解器的最优性限于给定候选和代价模型，实际性能通过独立计时检验。
+投影优化与注意力调度使用独立的编译入口。Arm 后端支持 NEON、SVE 和 SME 系列指令，根据设备能力和运行时向量长度选择原生内核。求解器的最优性限于给定候选和代价模型，实际性能通过独立计时检验。主生成路径默认使用自有后端。
 
 投影图在验证样本上分别与 FP32 原图和 FP64 参考比较，最大绝对误差均须小于 $10^{-4}$。共享方案未通过时，整图求解器重新选择独立计算方案并再次验证。
 
@@ -115,9 +132,17 @@ Python 代码生成和公开实验数据复算可以在 x86 或 Arm 平台上进
 # 仅复算公开实验数据，使用 Python 标准库
 python3 -B results/verify.py
 
+# 复算当前 GEMM 体积汇总
+python3 -B benchmarks/gemm/summarize.py
+
+# 运行计划器测试
+PYTHONPATH=compiler python3 -B -m unittest compiler.tests.test_gemm_plan compiler.tests.test_fused_plan
+
 # 运行全部测试并复算公开数据
 python3 -B benchmarks/check.py
 ```
+
+GEMM 体积扫描必须在 Apple M4 上构建和计时。命令见 [benchmarks/gemm/README.md](benchmarks/gemm/README.md)。
 
 ### 生成代码
 
@@ -136,6 +161,7 @@ PYTHONPATH=compiler python3 -B -m folda \
 | 目录 | 说明 |
 |---|---|
 | `compiler/` | 编译器实现，包括计算图分析、变换及 Arm 原生代码生成。 |
+| `docs/` | 当前算法说明。 |
 | `examples/` | JSON 格式的计算图输入示例。 |
 | `benchmarks/` | 各项实验的构建、测试与评测程序。 |
 | `results/` | 实验数据、性能对照、数值校验及可视化结果。 |
@@ -145,7 +171,9 @@ PYTHONPATH=compiler python3 -B -m folda \
 
 ## 相关文档
 
+- [当前算法](docs/algorithm.md)
 - [编译器实现](compiler/README.md)
+- [GEMM 体积实验](benchmarks/gemm/README.md)
 - [计算表示搜索](benchmarks/forms/README.md)
 - [原生算子与调度](benchmarks/native/README.md)
 - [实验复现](benchmarks/README.md)
