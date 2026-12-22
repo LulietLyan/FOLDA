@@ -29,16 +29,22 @@ def lower(spec):
     flag=lambda value: str(value).lower()
     if spec.op in ("gemm","rms_linear"):
         rms=spec.op=="rms_linear"
+        if backend=="self":
+            if spec.late or spec.block or spec.fuse:
+                raise ValueError("Incompatible self-hosted linear plan")
+            return f"linear<Plan::self,{flag(rms)},{flag(spec.fuse)}>"
         if not library and backend not in ("raw","packed","once"):
             raise ValueError("Unknown linear kernel")
         if spec.late or spec.block or (spec.fuse and (library or not rms)):
             raise ValueError("Incompatible linear plan")
         plan="library" if library else backend
         return f"linear<Plan::{plan},{flag(rms)},{flag(spec.fuse)},{mm}>"
-    if spec.op!="causal" or spec.fuse or (not library and backend!="sme"):
+    if spec.op!="causal" or spec.fuse or (not library and backend not in ("sme","self")):
         raise ValueError("Invalid attention plan")
     if spec.block<0 or spec.block%64 or spec.block>65536:
         raise ValueError("Expected a nonnegative multiple of 64")
+    if backend=="self":
+        return f'attention<{spec.block},{flag(spec.late)},nullptr,false,{partitions.index(spec.partition)}>'
     return f'attention<{spec.block},{flag(spec.late)},{mm},{flag(backend=="accelerate")},{partitions.index(spec.partition)}>'
 
 
