@@ -1,6 +1,7 @@
 import unittest
 
-from folda.fused_plan import ChainCandidate, ChainOp, solve_chain
+from folda.fused_plan import ChainCandidate, ChainOp, gemm_candidate, solve_chain
+from folda.price import price_linear
 
 
 class FusedPlanTests(unittest.TestCase):
@@ -72,6 +73,17 @@ class FusedPlanTests(unittest.TestCase):
         plan = solve_chain((first, second))
         self.assertEqual(plan.fusion_savings_ns, 4.0)
         self.assertEqual(plan.steady_ns, 36.0)
+
+    def test_gemm_candidate_uses_the_shared_linear_price(self):
+        priced = price_linear(32, 128, 256)
+        cand = gemm_candidate("proj", 32, 128, 256, layout_in="raw",
+                              layout_out="panel", pack_key="W")
+        self.assertEqual(cand.run_ns, priced.forward_ns)
+        self.assertEqual(cand.pack_ns, priced.prepare_ns)
+        self.assertEqual(cand.bank_bytes, priced.compute.pack_b_bytes)
+        plan = solve_chain((ChainOp("proj", (cand,)),), calls=4)
+        self.assertEqual(plan.choices, ("proj",))
+        self.assertEqual(plan.prepare_ns, priced.prepare_ns)
 
 
 if __name__ == "__main__":

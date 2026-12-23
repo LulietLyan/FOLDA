@@ -12,6 +12,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import isfinite
 
+from .gemm_plan import apple_m4_rates
+from .price import price_linear
+
 
 @dataclass(frozen=True)
 class ChainCandidate:
@@ -171,4 +174,22 @@ def solve_chain(ops: tuple[ChainOp, ...], calls: int = 1, *,
         best.prepare_ns + calls * best.steady_ns,
         best.bank_bytes, best.arena_bytes, best.transitions,
         best.fusion_savings_ns,
+    )
+
+
+def gemm_candidate(name: str, m: int, n: int, k: int, *,
+                   layout_in: str | None, layout_out: str,
+                   pack_key: str | None = None, calls: int = 1,
+                   fusion_group: str | None = None,
+                   fusion_saved_bytes: int = 0) -> ChainCandidate:
+    """Build a fused-chain candidate from the GEMM price of one multiply."""
+    priced = price_linear(m, n, k, calls)
+    pack_ns = priced.prepare_ns if pack_key is not None else 0.0
+    bank_bytes = priced.compute.pack_b_bytes if pack_key is not None else 0
+    bandwidth = apple_m4_rates().memory_bandwidth_bytes_per_ns
+    return ChainCandidate(
+        name, layout_in, layout_out, priced.forward_ns,
+        pack_key=pack_key, pack_ns=pack_ns, bank_bytes=bank_bytes,
+        fusion_group=fusion_group, fusion_saved_bytes=fusion_saved_bytes,
+        fusion_bandwidth_bytes_per_ns=bandwidth if fusion_saved_bytes else 0.0,
     )

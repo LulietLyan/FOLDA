@@ -7,7 +7,7 @@ FOLDA 的多消费者研究从冻结的 PyTorch FX 计算图推导共享线性�
 | 输入与问题 | 实现 | 验证 |
 |---|---|---|
 | 共享表示与 Arm 内核如何联合选择 | [读数求解](folda/readout_joint.py) · [多分支](folda/head_joint.py) | [联合编译](../benchmarks/native/heads.md) |
-| 多个 FX 区域如何共用临时存储 | [图求解](folda/graph_plan.py) · [代价](folda/graph_cost.py) · [剪枝](folda/graph_bound.py) | [整图实验](../benchmarks/native/graph.md) |
+| 多个 FX 区域如何共用临时存储 | [图求解](folda/graph_plan.py) · [代价](folda/graph_cost.py) · [剪枝](folda/graph_bound.py) · [GEMM 估值](folda/price.py) | [整图实验](../benchmarks/native/graph.md) · [估值测试](tests/test_price.py) |
 | 注意力如何自动决定每个切分点 | [逐行求解器](folda/row_range.py) · [穷举核对](tests/test_row_range.py) | [两机实测与模型内选择](../benchmarks/native/range.md) |
 | 共享 K/V 面板如何改变最优分块 | [布局定价](folda/row_layout.py) · [穷举核对](tests/test_row_layout.py) | [零试跑与迁移](../benchmarks/native/transfer.md) |
 | JSON 描述如何生成原生程序 | [入口](folda/__main__.py) · [Arm 后端](arm_cpu/backend.py) | [示例](../examples/) |
@@ -18,6 +18,7 @@ FOLDA 的多消费者研究从冻结的 PyTorch FX 计算图推导共享线性�
 | 怎样联合选择分块、执行重叠和地址 | [区间动态规划](folda/pipeline.py) · [穷举核对](tests/test_pipeline.py) | [Qwen3-4B 实机接入](../benchmarks/pipeline/README.md) |
 | 怎样在融合算子中联合选择后端、布局和面板生命周期 | [融合计划](folda/fused_plan.py) | [编译器测试](tests/test_fused_plan.py) |
 | 怎样按同一价格选择 SME 面板、GEMV 和行主序 GEMM | [计划器](folda/gemm_plan.py) · [README 中的模型](../README.md) | [计划器测试](tests/test_gemm_plan.py) |
+| 图上的投影头怎样按私有 A 打包和块恢复估值，并选出与 arena 相同的执行方案 | [估值](folda/price.py) | [估值测试](tests/test_price.py) |
 | 已分块任务何时可执行、何时能复用存储 | [行图](folda/row_graph.py) · [调度](folda/wave.py) · [队列](folda/row_queue.h) | [协作等待](../benchmarks/pipeline/README.md) |
 
 这些研究入口分别由对应驱动调用。JSON 入口不会自动运行所有实验变换。原版 llama.cpp 部署测量保留在[评测目录](../benchmarks/deployment/README.md)。

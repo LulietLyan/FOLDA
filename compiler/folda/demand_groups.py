@@ -56,6 +56,21 @@ class ReadoutSearch:
             return len(ids)*self.width
         return self.subspace(ids).width*(self.width+len(ids))
 
+    def gemm(self, m, calls=1):
+        """Price each readout group with the remaining GEMM maps."""
+        from .price import choose_readout, price_linear
+        if type(m) is not int or m < 1:
+            raise ValueError("invalid row count")
+
+        def cost(ids, kind):
+            consumers = len(ids)
+            if kind in ("direct", "vectors"):
+                return price_linear(m, consumers, self.width, calls).total_ns
+            rank = (consumers if self.space is None
+                    else self.subspace(ids).width)
+            return choose_readout(m, self.width, rank, consumers, calls).total_ns
+        return cost
+
     def choose(self, cost):
         return partition(self.count, lambda ids: ((cost(ids,kind),kind) for kind in self.options(ids)))
 

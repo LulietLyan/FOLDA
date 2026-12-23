@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from folda.graph_bound import split_floor,proven,validate_prices
 from folda.graph_cost import Shape,Option,solve,options,fit
+from folda.price import gemm_model, price_heads, price_linear
 
 try:
     import numpy
@@ -103,6 +104,32 @@ class Covers(unittest.TestCase):
         self.assertEqual(s.size(32,modes["shared"])[1],4*(224*512+193*48))
         self.assertEqual(set(s.modes(8,False,1)),{"cpu1"})
 
+    def test_gemm_price_replaces_calibrated_modes(self):
+        shape = Shape(32, 64, 2, 16, 2, 0, 0)
+        priced = list(options("head", 3, shape, gemm_model(tile=32, workers=2)))
+        heads = price_heads(shape.m, shape.k, shape.d, shape.w, shape.q,
+                            shape.terms, worker_budget=2)
+        self.assertEqual(len(priced), 1)
+        self.assertEqual(priced[0].key, "head.gemm")
+        self.assertEqual(priced[0].prepare, heads.prepare_ns)
+        self.assertEqual(priced[0].forward, heads.forward_ns)
+        reduced = list(options("head", 3, Shape(32, 64, 2, 16, 1, 2, 1),
+                               gemm_model(tile=32, workers=2)))
+        thinner = price_heads(32, 64, 16, 1, 2, 2, worker_budget=2)
+        self.assertEqual(reduced[0].forward, thinner.forward_ns)
+        self.assertGreater(thinner.forward_ns, thinner.compute.forward_ns)
+        self.assertIsNotNone(thinner.schedule)
+        floor = split_floor(Shape(32, 64, 3, 16, 3, 0, 0), 2,
+                            gemm_model(tile=32, workers=2), 8)
+        whole = price_heads(32, 64, 16, 3, 3, 0, calls=8, worker_budget=2)
+        self.assertGreater(floor, 0)
+        self.assertTrue(proven(whole.total_ns, floor) or whole.total_ns >= floor)
+        additive = list(options("head", 3, Shape(32, 64, 2, 16, 1, 2, 1),
+                                gemm_model(tile=32, workers=2, composed=False)))
+        thinner = price_heads(32, 64, 16, 1, 2, 2, worker_budget=2, composed=False)
+        self.assertEqual(additive[0].forward, thinner.forward_ns)
+        self.assertGreater(additive[0].forward, reduced[0].forward)
+
 
 class Target:
     tile,workers,sme = 8,2,False
@@ -156,6 +183,11 @@ class GraphLowering(unittest.TestCase):
         self.assertFalse(any(type(n)==nn.Linear for n in p._gm.modules()))
         self.assertEqual(len({id(n.arena) for n in p._gm.modules() if hasattr(n,"arena")}),1)
         ref = self.gm(*self.inputs)
+        gemm = compile_graph(self.gm,self.inputs,Target(),
+                             gemm_model(tile=8, workers=2),calls=100)
+        self.assertTrue(all(key.endswith(".gemm")
+                            for key in gemm.stats["attempts"][0]["keys"]))
+        torch.testing.assert_close(gemm(*self.inputs),ref)
         for param in self.gm.parameters():
             param.data.zero_()
         torch.testing.assert_close(p(*self.inputs),ref)

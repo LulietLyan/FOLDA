@@ -1,4 +1,6 @@
 // Steady-window GEMM volume scan for Apple M4.
+// Accelerate uses BLAS_THREADING_MULTI_THREADED.
+// MpGEMM uses dispatch_row_sgemm.
 // Timing driver is compiled at -O0. FOLDA kernels are compiled separately at -O2.
 // Each shape keeps a short stable window and is capped at 5000 ms after pack.
 #include "folda/gemm.h"
@@ -211,7 +213,7 @@ static void call_acc(void* p) {
 }
 static void call_row(void* p) {
   auto* c = static_cast<MpCtx*>(p);
-  row_sgemm(c->m, c->n, c->k, c->a, c->b, c->c);
+  dispatch_row_sgemm(c->m, c->n, c->k, c->a, c->b, c->c);
 }
 static void call_folda(void* p) {
   auto* c = static_cast<FoldaCtx*>(p);
@@ -237,7 +239,8 @@ int main(int argc, char** argv) {
   const int mode_smoke = argc > 2 && std::string(argv[2]) == "smoke";
   const int mode_directed = argc > 2 && std::string(argv[2]) == "directed";
   const int workers_budget = 10;
-  BLASSetThreading(BLAS_THREADING_SINGLE_THREADED);
+  unsetenv("VECLIB_MAXIMUM_THREADS");
+  BLASSetThreading(BLAS_THREADING_MULTI_THREADED);
   setvbuf(stdout, nullptr, _IONBF, 0);
   setvbuf(stderr, nullptr, _IONBF, 0);
 

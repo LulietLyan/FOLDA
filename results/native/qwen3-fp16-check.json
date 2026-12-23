@@ -1,0 +1,17 @@
+{
+  "replaced": 253,
+  "sme": 1,
+  "eager_argmax": 271,
+  "folda_argmax": 271,
+  "max_abs": 0.010986328125,
+  "mean_abs": 0.001822044956497848,
+  "finite": true,
+  "generated": [
+    271,
+    32313,
+    11,
+    1077,
+    594
+  ],
+  "rss_gb": 19.508651733398438
+}

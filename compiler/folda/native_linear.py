@@ -22,10 +22,10 @@ def _library(path):
     return lib
 
 
-def _check(x,shape):
-    if (x.device.type!="cpu" or x.dtype!=torch.float32 or x.layout!=torch.strided or
+def _check(x,shape,dtype=torch.float32):
+    if (x.device.type!="cpu" or x.dtype!=dtype or x.layout!=torch.strided or
             not x.is_contiguous() or tuple(x.shape)!=shape or x.is_neg() or x.requires_grad):
-        raise ValueError("expected a contiguous, detached CPU FP32 tensor of the compiled shape")
+        raise ValueError("expected a contiguous, detached CPU tensor of the compiled shape and dtype")
 
 
 class NativeLinear:

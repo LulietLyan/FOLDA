@@ -5,8 +5,8 @@ Measure the current FOLDA selector against Apple Accelerate and MpGEMM over the 
 
 Platform
 Apple M4. Experiment host: ssh mac.
-Accelerate is single-threaded via BLASSetThreading and VECLIB_MAXIMUM_THREADS=1.
-MpGEMM uses the no-SVE archive. Primary MpGEMM interface is row_sgemm.
+Accelerate uses BLASSetThreading(BLAS_THREADING_MULTI_THREADED). The framework decides whether BLAS runs on one thread or several. VECLIB_MAXIMUM_THREADS is left unset.
+MpGEMM uses the no-SVE archive. Primary MpGEMM interface is dispatch_row_sgemm.
 FOLDA uses the current self-hosted gemm.cpp / gemm_sme.cpp,
 folda_choose_schedule_ex, and a maximum worker budget of 10. B is packed once
 before timing. The selected K-block is recorded with each shape.
@@ -18,6 +18,7 @@ Timing
 FP32. Deterministic inputs. The timing driver is compiled with clang++ -O0. FOLDA kernels are compiled with clang++ -O2 -mcpu=apple-m4.
 The scan records only the stable running window. Each shape has a 5000 ms cap after packing.
 Percentage = 100 * t_Accelerate / t_method. 100 means parity. Values above 100 mean the named method is faster.
+CSV columns named row_* store the dispatch_row_sgemm measurements.
 
 Correctness
 Sampled maximum absolute and relative error against Accelerate. A result is valid if absolute error <= 2e-3 * sqrt(K) or relative error <= 2e-3.

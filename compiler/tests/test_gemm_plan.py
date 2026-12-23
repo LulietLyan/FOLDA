@@ -1,8 +1,9 @@
 import unittest
 
 from folda.gemm_plan import (GemmKernel, GemmPlan, GemmRates, GemmShape,
-                              active_za_tile_events, candidate_plans, choose,
-                              choose_distribution, estimate)
+                              active_za_tile_events, apple_m4_rates,
+                              candidate_plans, choose, choose_distribution,
+                              estimate)
 
 
 class GemmPlanTest(unittest.TestCase):
@@ -146,6 +147,15 @@ class GemmPlanTest(unittest.TestCase):
         t = estimate(shape, self.kernel, transient, self.rates, calls=16)
         self.assertLess(p.total_ns, t.total_ns)
         self.assertGreater(p.prepare_ns, 0.0)
+
+    def test_resident_output_leaves_the_dram_working_set(self):
+        shape = GemmShape(128, 64, 256)
+        plan = GemmPlan("folda_sme", "ic_pc_jc", 1, False, True)
+        rates = apple_m4_rates()
+        cold = estimate(shape, self.kernel, plan, rates)
+        cached = estimate(shape, self.kernel, plan, rates, resident_c=True)
+        self.assertGreater(cold.bandwidth_roof_ns, 0.0)
+        self.assertLess(cached.bandwidth_roof_ns, cold.bandwidth_roof_ns)
 
     def test_sme_streaming_and_za_resources_are_visible(self):
         rates = GemmRates(sme_enter_ns=30.0, sme_exit_ns=20.0)
@@ -307,6 +317,9 @@ class GemmPlanTest(unittest.TestCase):
         plan, _ = choose(GemmShape(4096, 4096, 4096), kernel, self.m4_rates())
         self.assertNotEqual(plan.loop, "live")
         self.assertEqual(plan.workers, 8)
+        limited, _ = choose(GemmShape(4096, 4096, 4096), kernel, self.m4_rates(),
+                            worker_budget=2)
+        self.assertLessEqual(limited.workers, 2)
 
     def test_external_library_is_not_a_primary_candidate(self):
         external = GemmKernel("accelerate", 16, 64, 512, 256, 1024,

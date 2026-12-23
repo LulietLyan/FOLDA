@@ -66,6 +66,29 @@ int folda_rectangle(FoldaGemm *plan,int rows,int n,int k,const float *a,float *c
 int folda_mm(int m, int n, int k, int ta, int tb, const float *a, int lda,
              const float *b, int ldb, float *c, int ldc, float alpha, float beta, int engine);
 }
+extern "C" {
+struct FoldaGemmF16;
+int folda_f16_sme();
+// Weight is contiguous FP16 [N,K]. The bank keeps pair-packed panels.
+FoldaGemmF16 *folda_bank_f16(int m, int n, int k, const void *weight);
+void folda_free_f16(FoldaGemmF16 *plan);
+long long folda_f16_workspace_bytes(int m, int n, int k, int workers);
+// X is FP16 [M,K], output is FP16 [Q,M,D]. Z stays FP32 in the workspace.
+int folda_arena_f16(FoldaGemmF16 *plan, const void *x, void *workspace, long long bytes,
+                    void *output, int q, int d, const double *decoder, const float *bias,
+                    int workers);
+// Runtime rows must be in 1..plan capacity. X is FP16 [rows,K], output is FP16 [rows,N].
+// bias may be null. The packed bank keeps the capacity passed to folda_bank_f16.
+int folda_linear_f16(FoldaGemmF16 *plan, int rows, const void *x, void *workspace,
+                     long long bytes, void *output, const float *bias, int workers);
+// Causal grouped-query attention. Q and output are FP16 [query_tokens, heads*dim].
+// K and V are FP16 [kv_tokens, kv_heads*dim]. Mask is FP16 [query_tokens, kv_tokens].
+// Scores and the online softmax stay in FP32. Query rows past the visible prefix
+// are skipped from the mask. workers is the caller thread budget.
+int folda_gqa_f16(int query_tokens, int kv_tokens, int heads, int kv_heads, int dim,
+                  const void *query, const void *key, const void *value, const void *mask,
+                  void *output, float scale, int workers);
+}
 int folda_streaming_width();
 void folda_outer(int k, const float *a, const float *b, float *c, int ldc);
 // Select a 1x1, 1x2, 2x1 or 2x2 ZA tile topology from the valid M/N tail.

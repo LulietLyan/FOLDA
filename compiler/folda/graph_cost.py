@@ -118,6 +118,31 @@ class Option:
 
 
 def options(prefix,mask,shape,model):
+    if model.get("gemm"):
+        from .price import price_heads
+        priced = price_heads(shape.m, shape.k, shape.d, shape.w, shape.q,
+                             shape.terms, model.get("calls", 1),
+                             worker_budget=model.get("workers"),
+                             composed=model.get("composed", True),
+                             tile=model.get("tile"))
+        tile = model.get("tile", 32)
+        workers = model.get("workers", 1)
+        rows = (shape.m + tile - 1) // tile
+        cols = (shape.n + tile - 1) // tile
+        elem = model.get("elem_bytes", 4)
+        if elem == 2:
+            pairs = (shape.k + 1) // 2
+            bank = 2 * cols * ((shape.k + 1) // 2) * tile * 2 + 4 * shape.q * shape.d
+            # FP16 path packs one A panel per worker and keeps Z in FP32.
+            arena = 2 * workers * pairs * tile * 2 + 4 * shape.m * shape.n
+        else:
+            bank = 4 * (cols * tile * shape.k + shape.q * shape.d) + 8 * shape.q * shape.w
+            # Runtime may pick row-panel or B-stationary ownership. Reserve one A
+            # panel per worker and the full restored GEMM output.
+            arena = 4 * (max(rows, workers) * tile * shape.k + shape.m * shape.n)
+        yield Option(prefix+".gemm", mask, bank, arena,
+                     priced.prepare_ns, priced.forward_ns)
+        return
     tile,workers,sme = model["tile"],model["workers"],model["sme"]
     price = predict(model["pack"],shape.prep(tile))
     for mode,args in shape.modes(tile,sme,workers).items():

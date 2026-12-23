@@ -14,13 +14,16 @@ from .arena import Bank, describe
 from .demand_space import factor
 from .graph_cost import Shape, options, solve
 from .graph_bound import proven,split_floor,validate_prices
+from .grouped import GroupedAttention, NativeGroupedAttention
 from .head_space import alternatives, certificate
 from .native_linear import _check
 
-_FUNCTIONS = {operator.add,operator.sub,operator.mul,operator.truediv,torch.cat,
-              torch.relu,torch.tanh,torch.sigmoid,torch.sum,torch.mean,torch.softmax}
-_MODULES = {nn.Linear,nn.ReLU,nn.Tanh,nn.Sigmoid,nn.SiLU,nn.GELU,nn.Softmax}
-_METHODS = {"relu","sigmoid","tanh","sum","mean","softmax"}
+_FUNCTIONS = {operator.add,operator.sub,operator.mul,operator.truediv,operator.getitem,
+              operator.matmul,torch.cat,torch.matmul,torch.relu,torch.tanh,torch.sigmoid,
+              torch.sum,torch.mean,torch.softmax,torch.rsqrt,torch.transpose,torch.reshape}
+_MODULES = {nn.Linear,nn.ReLU,nn.Tanh,nn.Sigmoid,nn.SiLU,nn.GELU,nn.Softmax,GroupedAttention}
+_METHODS = {"relu","sigmoid","tanh","sum","mean","softmax","rsqrt","transpose",
+            "contiguous","reshape","view","unsqueeze","permute","float","half","type_as"}
 
 
 def _check_module(mod):
@@ -34,7 +37,7 @@ def _regions(gm):
     _check_module(gm)
     families = defaultdict(list)
     for node in gm.graph.nodes:
-        if node.op in ("placeholder","output"):
+        if node.op in ("placeholder","output","get_attr"):
             continue
         if "out" in node.kwargs or "dtype" in node.kwargs or any(isinstance(a,torch.dtype) for a in node.args):
             raise ValueError("unsupported effect or dtype")
@@ -48,11 +51,15 @@ def _regions(gm):
             if type(op) is nn.Linear:
                 if len(node.args)!=1 or node.kwargs or not isinstance(node.args[0],fx.Node):
                     raise ValueError("expected Linear(tensor)")
-                _check(op.weight.detach(),(op.out_features,op.in_features))
+                _check(op.weight.detach(),(op.out_features,op.in_features),op.weight.dtype)
                 if op.bias is not None:
-                    _check(op.bias.detach(),(op.out_features,))
+                    _check(op.bias.detach(),(op.out_features,),op.bias.dtype)
                 families[node.args[0],op.out_features].append(node)
             if type(op) in _MODULES:
+                if type(op) is GroupedAttention and (
+                        len(node.args)!=4 or node.kwargs or
+                        any(not isinstance(arg,fx.Node) for arg in node.args)):
+                    raise ValueError("expected GroupedAttention(query, key, value, mask)")
                 continue
         raise ValueError("unsupported FX operation",str(node.target))
     if any(not n.users for n in gm.graph.nodes if n.op not in ("output","placeholder")):
@@ -72,12 +79,15 @@ class _Shapes(fx.Interpreter):
     def run_node(self,n):
         result = super().run_node(n)
         if n.op!="output":
-            _check(result,tuple(result.shape))
+            if (not torch.is_tensor(result) or result.device.type!="cpu" or
+                    result.dtype not in (torch.float32, torch.float16) or
+                    result.layout!=torch.strided):
+                raise ValueError("expected a CPU FP32 or FP16 tensor")
             self.shapes[n] = tuple(result.shape)
         return result
 
 
-def activation_peak(nodes,groups,shapes):
+def activation_peak(nodes,groups,shapes,elem=4):
     """Bound activations, retaining any shared output until its last user."""
     pos = {n:i for i,n in enumerate(nodes)}
     for group in groups:
@@ -90,7 +100,7 @@ def activation_peak(nodes,groups,shapes):
             ends[n] = end
     changes = [0]*(len(pos)+1)
     for n,dims in shapes.items():
-        size = 4
+        size = elem
         for dim in dims:
             size *= dim
         start,end = (0,len(pos)-1) if n.op=="placeholder" else (pos[n],ends[n])
@@ -113,12 +123,25 @@ def errors(y,ref32,ref64):
             if not isinstance(r,tuple if isinstance(x,tuple) else list) or len(x)!=len(r):
                 raise ValueError("output structure changed")
             return max((distance(a,b) for a,b in zip(x,r)),default=0.)
-        if (not isinstance(x,torch.Tensor) or x.dtype!=torch.float32 or
+        if (not torch.is_tensor(x) or x.dtype not in (torch.float32, torch.float16) or
                 x.shape!=r.shape or not x.numel()):
             raise ValueError("invalid graph output")
         value = (x.double()-r.double()).abs().max().item()
         return value if isfinite(value) else float("inf")
     return [distance(y,r) for r in (ref32,ref64)]
+
+
+def relative_errors(y,ref32,ref64):
+    absolute = errors(y,ref32,ref64)
+    scales = []
+    def scale(r):
+        if isinstance(r,(tuple,list)):
+            return max((scale(item) for item in r), default=1.)
+        if isinstance(r,dict):
+            return scale(list(r.values()))
+        return max(float(r.double().abs().max()), 1.)
+    scales = [scale(ref32), scale(ref64)]
+    return [err/den for err,den in zip(absolute,scales)]
 
 
 @dataclass
@@ -143,7 +166,7 @@ class _Region:
         space = None
         if len(group)>1 and analyze:
             try:
-                space = certificate(weights.numpy())
+                space = certificate(weights.float().numpy())
             except ArithmeticError:
                 pass  # Direct computation remains legal.
         return cls(group,dims[0],weights,bias,space)
@@ -172,6 +195,18 @@ class _Region:
                     break
 
 
+def _schedule(device, shape, mode, composed=True):
+    if mode != "gemm":
+        return shape.modes(device.tile, device.sme, device.workers)[mode]
+    from .price import choose_head_schedule
+    schedule = choose_head_schedule(
+        shape.m, shape.k, shape.d, shape.w, shape.q, shape.terms,
+        device.workers, composed=composed, sme=device.sme, tile=device.tile)
+    if schedule is None:
+        raise RuntimeError("graph schedule missing")
+    return schedule
+
+
 class _Call(nn.Module):
     def __init__(self,bank,arena,schedule):
         super().__init__()
@@ -181,22 +216,50 @@ class _Call(nn.Module):
         return self.bank.run(x,self.arena,self.schedule)
 
 
-def _lower(gm,device,plans,label):
+def _fetch_attr(root, target):
+    value = root
+    for atom in target.split("."):
+        value = getattr(value, atom)
+    return value
+
+
+def _store_attr(root, target, value):
+    atoms = target.split(".")
+    parent = root
+    for atom in atoms[:-1]:
+        if not hasattr(parent, atom):
+            parent.add_module(atom, nn.Module())
+        parent = getattr(parent, atom)
+        if not isinstance(parent, nn.Module):
+            raise ValueError("attribute parent is not a module")
+    name = atoms[-1]
+    if hasattr(parent, name):
+        raise ValueError("module name collision")
+    if isinstance(value, nn.Module):
+        parent.add_module(name, value)
+    elif torch.is_tensor(value):
+        parent.register_buffer(name, value.detach().clone())
+    else:
+        setattr(parent, name, value)
+
+
+def _lower(gm,device,plans,label,composed=True):
     graph,env,at,skip = fx.Graph(),{},{},set()
-    holder = {}
-    arena = torch.empty(label.arena//4,dtype=torch.float32,device="cpu")
+    holder = nn.Module()
+    arena = torch.empty((label.arena+3)//4,dtype=torch.float32,device="cpu")
     pack_ns = 0
+    attention = 0
     for i,key in enumerate(label.keys):
         prefix,mode = key.split(".")
         reg,ids,layout,shape = plans[prefix]
-        schedule = shape.modes(device.tile,device.sme,device.workers)[mode]
+        schedule = _schedule(device, shape, mode, composed)
         start = now()
         bank = Bank(device,reg.m,reg.weights,reg.bias,ids,layout)
         pack_ns += now()-start
         name = f"_folda_bank_{i}"
         if hasattr(gm,name):
             raise ValueError("module name collision")
-        holder[name] = _Call(bank,arena,schedule)
+        _store_attr(holder, name, _Call(bank,arena,schedule))
         at.setdefault(reg.nodes[0],[]).append((name,[reg.nodes[j] for j in ids]))
         skip.update(reg.nodes)
     for node in gm.graph.nodes:
@@ -206,7 +269,19 @@ def _lower(gm,device,plans,label):
                 env[n] = graph.call_function(operator.getitem,(z,j))
         if node not in skip:
             if node.op=="call_module":
-                holder[node.target] = copy.deepcopy(gm.get_submodule(node.target))
+                source = gm.get_submodule(node.target)
+                if type(source) is GroupedAttention:
+                    name = f"_folda_gqa_{attention}"
+                    attention += 1
+                    if hasattr(gm, name) or hasattr(holder, name):
+                        raise ValueError("module name collision")
+                    _store_attr(holder, name, NativeGroupedAttention(
+                        source, device.lib, device.workers))
+                    env[node] = graph.call_module(name, tuple(env[arg] for arg in node.args))
+                    continue
+                _store_attr(holder, node.target, copy.deepcopy(source))
+            elif node.op=="get_attr":
+                _store_attr(holder, node.target, _fetch_attr(gm, node.target))
             env[node] = graph.node_copy(node,lambda n:env[n])
     graph.lint()
     return fx.GraphModule(holder,graph).eval(),pack_ns
@@ -217,13 +292,14 @@ class GraphProgram:
     def __init__(self,gm,device,inputs,stats):
         self._gm,self.device,self.stats = gm,device,stats
         self.shapes = [tuple(x.shape) for x in inputs]
+        self.dtype = inputs[0].dtype
         self._lock = Lock()
 
     def __call__(self,*inputs):
         if len(inputs)!=len(self.shapes):
             raise ValueError("wrong input count")
         for x,shape in zip(inputs,self.shapes):
-            _check(x,shape)
+            _check(x,shape,self.dtype)
         with self._lock,torch.inference_mode():
             self.device.check()
             return self._gm(*inputs)
@@ -236,7 +312,7 @@ class CompileError(RuntimeError):
 
 
 @torch.inference_mode()
-def compile_graph(gm,validation,device,model,*,calls,budget_bytes=None,policy="bounded"):
+def compile_graph(gm,validation,device,model,*,calls,budget_bytes=None,policy="bounded",rel_tol=None):
     """No target timings. Numerical rejection retries direct native plans once."""
     start = now()
     if (policy not in ("bounded","predict","whole","rank","independent","independent_bounded") or
@@ -244,19 +320,31 @@ def compile_graph(gm,validation,device,model,*,calls,budget_bytes=None,policy="b
             (budget_bytes is not None and (type(budget_bytes)!=int or budget_bytes<0))):
         raise ValueError("invalid objective")
     device.check()
-    validate_prices(model)
-    if any(model.get(k)!=v for k,v in device.signature().items()):
-        raise ValueError("calibration does not match target")
+    if model.get("gemm"):
+        if model.get("workers") not in (None, device.workers):
+            raise ValueError("GEMM worker budget does not match target")
+        if model.get("tile") not in (None, device.tile):
+            raise ValueError("GEMM tile does not match target")
+        model = dict(model, calls=calls, composed=model.get("composed", True))
+    else:
+        validate_prices(model)
+        if any(model.get(k)!=v for k,v in device.signature().items()):
+            raise ValueError("calibration does not match target")
     inputs = validation if isinstance(validation,tuple) else (validation,)
     groups = _regions(gm)
     if len(inputs)!=sum(n.op=="placeholder" for n in gm.graph.nodes):
         raise ValueError("invalid validation input count")
+    dtype = inputs[0].dtype
+    if dtype not in (torch.float32, torch.float16) or any(x.dtype!=dtype for x in inputs):
+        raise ValueError("validation inputs must share FP32 or FP16")
+    tol = 5e-2 if dtype==torch.float16 else 1e-4
+    model = dict(model, elem_bytes=2 if dtype==torch.float16 else 4)
     for x in inputs:
-        _check(x,tuple(x.shape))
+        _check(x,tuple(x.shape),dtype)
     tracer = _Shapes(gm)
     ref32 = tracer.run(*inputs)
-    ref64 = copy.deepcopy(gm).double()(*(x.double() for x in inputs))
-    peak = activation_peak(gm.graph.nodes,groups,tracer.shapes)
+    ref64 = copy.deepcopy(gm).to(torch.float64)(*(x.double() for x in inputs))
+    peak = activation_peak(gm.graph.nodes,groups,tracer.shapes,model["elem_bytes"])
     before = now()
     direct = policy in ("independent","independent_bounded")
     regions = [_Region.read(gm,g,tracer.shapes,not direct) for g in groups]
@@ -296,12 +384,15 @@ def compile_graph(gm,validation,device,model,*,calls,budget_bytes=None,policy="b
         if label is None:
             raise CompileError("no feasible validated native cover",stats)
         step.update(vars(label))
-        program,step["pack_ns"] = _lower(gm,device,plans,label)
+        composed = bool(model.get("composed", True)) if model.get("gemm") else True
+        program,step["pack_ns"] = _lower(gm,device,plans,label,composed)
         validate = now()
         step["lower_ns"] = validate-after-step["pack_ns"]
         result = errors(program(*inputs),ref32,ref64)
-        step.update(errors=result,validate_ns=now()-validate)
-        if max(result)<1.e-4:
+        relative = relative_errors(program(*inputs),ref32,ref64)
+        step.update(errors=result,relative_errors=relative,validate_ns=now()-validate)
+        accepted = max(result)<tol or (rel_tol is not None and max(relative)<rel_tol)
+        if accepted:
             stats.update(total_ns=now()-start,managed_bytes=peak+label.bank+label.arena)
             return GraphProgram(program,device,inputs,stats)
         del program

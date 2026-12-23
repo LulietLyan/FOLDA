@@ -1,6 +1,6 @@
 # Apple M4 GEMM 体积实验
 
-本实验在 Apple M4 上比较当前 FOLDA 选择器、单线程 Accelerate 和 MpGEMM。形状网格为 \(M,N,K\in\{1,2,4,\ldots,16384\}\)，共 3375 点。算法模型见仓库 [README](../../README.md)。协议见 [protocol.txt](protocol.txt)。归档数据见 [results/gemm](../../results/gemm/summary.md)。
+本实验在 Apple M4 上比较当前 FOLDA 选择器、Accelerate 和 MpGEMM。Accelerate 使用 `BLAS_THREADING_MULTI_THREADED`，由框架决定单线程或多线程。MpGEMM 使用 `dispatch_row_sgemm`。形状网格为 \(M,N,K\in\{1,2,4,\ldots,16384\}\)，共 3375 点。算法模型见仓库 [README](../../README.md)。协议见 [protocol.txt](protocol.txt)。归档数据见 [results/gemm](../../results/gemm/summary.md)。
 
 测量必须在 Apple M4 上进行。本仓库的编译和计时命令在 `ssh mac` 执行。
 
@@ -8,8 +8,8 @@
 
 - Apple M4，Clang，C++17。
 - FOLDA 内核：`compiler/folda/gemm.cpp`、`compiler/folda/gemm.h`、`compiler/folda/gemm_sme.cpp`。
-- Accelerate：`BLASSetThreading(BLAS_THREADING_SINGLE_THREADED)`，并设置 `VECLIB_MAXIMUM_THREADS=1`。
-- MpGEMM：no-SVE 静态库，主接口 `row_sgemm`。当前主机上的库位于
+- Accelerate：`BLASSetThreading(BLAS_THREADING_MULTI_THREADED)`。扫描开始时清除 `VECLIB_MAXIMUM_THREADS`。
+- MpGEMM：no-SVE 静态库，主接口 `dispatch_row_sgemm`。当前主机上的库位于
   `~/LiangJM_Workspace/related-bench-20261218/src/MPGEMM/src`。
 - 绘图需要 NumPy 和 Matplotlib。本机可用 `/Users/sorenliang/miniconda3/bin/python`。
 
@@ -55,7 +55,7 @@ clang++ -O0 "$BASE/build/scan.o" "$BASE/build/gemm.o" "$BASE/build/gemm_sme.o" \
 每个形状只采集稳态窗口。打包之后，单点上限为 5000 ms。B 在计时前打包一次。FOLDA 调用 `folda_execute_auto`，worker 预算为 10。
 
 ```bash
-export VECLIB_MAXIMUM_THREADS=1
+unset VECLIB_MAXIMUM_THREADS
 cd "$BASE"
 # 冒烟：少量定向形状
 ./build/scan_steady_volume results/smoke.csv smoke
@@ -71,7 +71,7 @@ cd "$BASE"
 100\cdot t_{\mathrm{Accelerate}}/t_{\mathrm{method}}.
 \]
 
-高于 100 表示该方法快于 Accelerate。
+高于 100 表示该方法快于 Accelerate。CSV 中名为 `row_*` 的列记录 `dispatch_row_sgemm` 的测量值。
 
 扫描完成后，把 `steady_volume.csv` 放回仓库的 `results/gemm/steady_volume.csv`。
 

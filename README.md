@@ -14,7 +14,7 @@ FOLDA 是一个面向 Arm CPU 的实验性编译框架，主要研究深度学�
 
 | 实验 | 平台及结果 |
 |---|---|
-| GEMM 体积，\(M,N,K\in\{1,2,4,\ldots,16384\}\) | Apple M4，3375 点。FOLDA 相对单线程 Accelerate 的几何平均为 71.37%，同一次扫描的 MpGEMM 为 64.88%。\(N,K\ge 256\) 子体积上 FOLDA 为 119.76%。 |
+| GEMM 体积，\(M,N,K\in\{1,2,4,\ldots,16384\}\) | Apple M4，3375 点。Accelerate 使用 `BLAS_THREADING_MULTI_THREADED`。FOLDA 相对 Accelerate 的几何平均为 70.04%，同一次扫描的 MpGEMM `dispatch_row_sgemm` 为 57.45%。\(N,K\ge 256\) 子体积上 FOLDA 为 112.65%。 |
 | 多消费者投影 | Apple M4，在 7 个受控合成图上，共享计算相对独立计算的几何平均加速为 1.21×。 |
 | KernelBench Level 2 | Apple M4，100 个原题中，33 个部分生成的程序通过数值校验，4 个未通过，63 个回退到框架执行。 |
 | llama.cpp 预填充 | 相对上游实现，Apple M4 上的 Qwen3-4B 在 512 词元时加速 1.400×，鲲鹏上的 Qwen3-8B 在 157 词元时加速 1.047×。 |
@@ -54,6 +54,35 @@ $$
 $$
 
 其中 $\hat p_g$ 是权重整理和打包等准备时间，$\hat t_g$ 是单次执行时间。各组常驻权重分别计入预算，串行执行的组共用一块按最大需求分配的临时空间。
+
+图改写只改变还要计算的线性映射。标量读数若独立方向数为 \(r\)、消费者数为 \(q\)，计算形状是 \((M,r,K)\)，恢复形状是 \((M,q,r)\)。这两次乘法共用中间结果 \(z\)：它是前一次的输出，也是后一次的输入。\(z\) 不超过标定 cache 时，它离开两次乘法的必须 DRAM 字节 \(Q\)。
+
+等宽投影头组成一条数据流。分组有 \(q\) 个头、每头 \(d\) 维、计算宽度 \(w\)、解码器 \(R\in\mathbb{R}^{q\times w}\)：
+
+$$
+Z=X W_J,\qquad
+Y_h=\sum_{j=1}^{w} R_{hj} Z_j+b_h.
+$$
+
+中间张量 \(|Z|=4Mwd\)。\(\rho(Z)=1\) 表示 \(|Z|\) 不超过标定 cache，此时 \(Z\) 离开这条数据流的 DRAM 工作集。图路径的 arena 为每个 worker 保留私有 A 面板。执行方案 \(p=(p_w,a)\) 的 A 打包字节为
+
+$$
+B_{\mathrm{packA}}(p)=
+\begin{cases}
+4\lceil M/W\rceil WK, & a=2,\\
+4\lceil M/W\rceil\lceil N/W\rceil WK, & a=5.
+\end{cases}
+$$
+
+axis 2 按行面板分工，A 整理一遍。axis 5 上每个 worker 只保留一块私有 A 面板，每换一个 N 面板就重新打包全部行面板，因此打包次数等于输出 tile 数。乘法段的必须字节为 \(Q_{\mathrm{mul}}=A+B+(1-\rho)|Z|\)，价格仍用下面的 GEMM 公式，其中 \(T_{\mathrm{pack}}\) 按 \(B_{\mathrm{packA}}\) 计算。
+
+恢复按块解码计价。头 \(h\) 的非零系数个数为 \(\tau_h\)，\(\tau=\sum_h\tau_h\)。恒等恢复发出 \(Mqd\) 次加偏置，其余恢复发出 \(2Md\tau\) 次乘加。恢复峰值取 NEON 峰值。axis 2 在一行面板写完后由该 worker 恢复，\(p_{\mathrm{dec}}=p_w\)；axis 5 在乘法汇合后恢复全部行，\(p_{\mathrm{dec}}=1\)。
+
+$$
+T_{\mathrm{dec}}=\frac{F_{\mathrm{dec}}}{P_{\mathrm{NEON}}\,p_{\mathrm{dec}}}+\frac{(1-\rho)|Z|+|Y|}{B_{\mathrm{mem}}}.
+$$
+
+一组在方案 \(p\) 下的单次价格为 \(T(G,p)=T_{\mathrm{mul}}(G,p)+T_{\mathrm{dec}}(G,p)\)。准备时间仍是权重打包。\(\hat t_G=\min_p T(G,p)\)，运行时执行同一个最小方案。求解器比较完整宽度与“降维加恢复”，并把 \(\hat p_g+N\hat t_g\) 代入上面的分组目标。
 
 ### 注意力分块与布局
 
@@ -113,7 +142,7 @@ $$
 
 当前 M4 参数为：SME 2500 FLOP/ns，NEON 600 FLOP/ns，GEMV 与行主序基峰值 80 FLOP/ns，带宽 120 B/ns，\(Q_{1/2}=450\) MiB，\(\alpha=3.5\)，\(p_{\mathrm{DRAM}}=3.75\)，\(p_{\mathrm{core}}=8\)，竞争系数 0.20，复用停顿 0.005，A 整理 0.03 ns/byte，SME streaming \(80p\) ns，额外 worker 唤醒 1500 ns，GEMV 链分别为 0.15 ns（\(M=1\)）和 4.0 ns（\(N=1\)）。替换这些参数不改变候选集合。
 
-体积实验的 worker 预算为 10。实现见 [`gemm.cpp`](compiler/folda/gemm.cpp)、[`gemm_sme.cpp`](compiler/folda/gemm_sme.cpp) 和 [`gemm_plan.py`](compiler/folda/gemm_plan.py)。
+体积实验的 worker 预算为 10。实现见 [`gemm.cpp`](compiler/folda/gemm.cpp)、[`gemm_sme.cpp`](compiler/folda/gemm_sme.cpp) 和 [`gemm_plan.py`](compiler/folda/gemm_plan.py)。图上的投影头由 [`price.py`](compiler/folda/price.py) 按 \(T(G,p)\) 估值，并选出与 arena 执行相同的方案。
 
 ### 原生执行与验证
 
@@ -170,7 +199,7 @@ python3 -B results/verify.py
 python3 -B benchmarks/gemm/summarize.py
 
 # 运行计划器测试
-PYTHONPATH=compiler python3 -B -m unittest compiler.tests.test_gemm_plan compiler.tests.test_fused_plan
+PYTHONPATH=compiler python3 -B -m unittest compiler.tests.test_gemm_plan compiler.tests.test_fused_plan compiler.tests.test_price
 
 # 运行全部测试并复算公开数据
 python3 -B benchmarks/check.py

@@ -1212,7 +1212,11 @@ int folda_arena(FoldaGemm *plan, const float *x, float *workspace, long long ele
       plan->n / d > q || int64_t(q) * d > INT32_MAX)
     return -1;
   int w = plan->w;
-  size_t a = size_t(axis == 4 ? workers : plan->mr) * w * plan->k;
+  // Axis 2 and 5 pack A into one panel per worker. Axis 4 streams the same
+  // private slices. Other packed axes keep one panel per M tile.
+  size_t panels = (axis == 2 || axis == 4 || axis == 5) ? size_t(workers)
+                                                       : size_t(plan->mr);
+  size_t a = panels * size_t(w) * size_t(plan->k);
   size_t z = (axis == 4 ? size_t(workers) * w : size_t(plan->m)) * plan->n;
   if (a + z > size_t(elements))
     return -5;

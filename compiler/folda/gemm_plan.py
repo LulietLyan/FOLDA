@@ -4,8 +4,8 @@ This module is deliberately independent of Torch and of a particular Arm
 instruction set.  It prices the physical FOLDA execution contract: packed
 panel bytes, issued tile work, arithmetic intensity, a roofline bound, SME ZA
 topology, and the GEMV member of the same candidate set.  Rates are calibration
-inputs.  The module does not define FOLDA IR semantics or replace the graph-
-level cost model.
+inputs.  After a graph rewrite, every remaining dense multiply is priced by
+this same contract.
 """
 
 from __future__ import annotations
@@ -313,13 +313,20 @@ def _panel_bytes(shape: GemmShape, kernel: GemmKernel) -> tuple[int, int]:
 
 def estimate(shape: GemmShape, kernel: GemmKernel, plan: GemmPlan,
              rates: GemmRates, calls: int = 1,
-             *, memory_limit: int | None = None) -> GemmEstimate:
+             *, memory_limit: int | None = None,
+             resident_a: bool = False, resident_b: bool = False,
+             resident_c: bool = False) -> GemmEstimate:
     """Estimate a plan while exposing the sources of its cost.
 
     Packing and launch terms remain additive. The compute, bandwidth and
     latency roofs are combined by a maximum because they compete for the same
     steady-state interval. Hardware calibration can replace the rates without
     changing the search or accounting identities.
+
+    ``resident_a``, ``resident_b`` and ``resident_c`` mark operands that
+    already sit in the calibrated cache. Those bytes leave the compulsory
+    DRAM working set, so a producer-consumer chain does not pay the
+    intermediate tensor twice.
     """
     calls = _positive_calls(calls)
     if plan.loop == "gemv" and shape.m != 1 and shape.n != 1:
@@ -420,7 +427,15 @@ def estimate(shape: GemmShape, kernel: GemmKernel, plan: GemmPlan,
     if plan.loop == "live":
         panel_a = shape.m * shape.k * shape.item_bytes
         panel_b = shape.n * shape.k * shape.item_bytes
-    unique_bytes = unique_a + shape.n * shape.k * shape.item_bytes + out_bytes
+    unique_b = shape.n * shape.k * shape.item_bytes
+    unique_c = out_bytes
+    if resident_a:
+        unique_a = 0
+    if resident_b:
+        unique_b = 0
+    if resident_c:
+        unique_c = 0
+    unique_bytes = unique_a + unique_b + unique_c
     sat = rates.core_saturation_workers
     chain = 0.0
     if rates.memory_bandwidth_bytes_per_ns:
@@ -544,17 +559,27 @@ def _plans_for_shape(shape: GemmShape, kernel: GemmKernel) -> tuple[GemmPlan, ..
 
 
 def choose(shape: GemmShape, kernel: GemmKernel, rates: GemmRates,
-           calls: int = 1, *, memory_limit: int | None = None) -> tuple[GemmPlan, GemmEstimate]:
+           calls: int = 1, *, memory_limit: int | None = None,
+           worker_budget: int | None = None,
+           resident_a: bool = False, resident_b: bool = False,
+           resident_c: bool = False) -> tuple[GemmPlan, GemmEstimate]:
     """Choose the lowest estimated plan with a deterministic tie break."""
     calls = _positive_calls(calls)
+    if worker_budget is not None and (type(worker_budget) is not int or
+                                      worker_budget < 1):
+        raise ValueError("invalid worker budget")
     scored = []
     for plan in _plans_for_shape(shape, kernel):
+        if worker_budget is not None and plan.workers > worker_budget:
+            continue
         # A small-M kernel must explicitly advertise support before it can be
         # used to avoid the main 16-row path.  The current prototype still
         # uses the same kernel contract, so it only enables prepacked plans.
         try:
             value = estimate(shape, kernel, plan, rates, calls,
-                             memory_limit=memory_limit)
+                             memory_limit=memory_limit,
+                             resident_a=resident_a, resident_b=resident_b,
+                             resident_c=resident_c)
         except ValueError:
             continue
         scored.append((value.total_ns, value.waste_ratio, plan.workers,
@@ -564,7 +589,9 @@ def choose(shape: GemmShape, kernel: GemmKernel, rates: GemmRates,
         raise ValueError("no feasible GEMM plan")
     _, _, _, _, _, _, _, plan = min(scored, key=lambda item: item[:-1])
     return plan, estimate(shape, kernel, plan, rates, calls,
-                          memory_limit=memory_limit)
+                          memory_limit=memory_limit,
+                          resident_a=resident_a, resident_b=resident_b,
+                          resident_c=resident_c)
 
 
 def choose_distribution(shapes: tuple[GemmShape, ...], kernel: GemmKernel,
@@ -615,3 +642,45 @@ def choose_distribution(shapes: tuple[GemmShape, ...], kernel: GemmKernel,
     _, _, _, _, _, _, plan, estimates = min(scored,
                                             key=lambda item: item[:-2])
     return plan, estimates
+
+
+def apple_m4_kernel() -> GemmKernel:
+    """Return the Apple M4 SME contract used by the volume selector."""
+    return GemmKernel("folda_sme", 32, 32, 512, 256, 1024,
+                      supports_prepacked_b=True, supports_gemv=True,
+                      self_hosted=True, isa="sme", svl_fp32=16, za_tiles=4,
+                      supports_predicated_tail=True)
+
+
+def apple_m4_rates() -> GemmRates:
+    """Return the M4 priors recorded with the GEMM model."""
+    return GemmRates(flop_ns=1.0 / 2500.0,
+                     gemv_flop_ns=1.0 / 80.0,
+                     neon_flop_ns=1.0 / 600.0,
+                     live_flop_ns=1.0 / 80.0,
+                     pack_a_ns_per_byte=0.03,
+                     memory_bandwidth_bytes_per_ns=120.0,
+                     cache_bytes=512 * 1024,
+                     issue_ns_per_tile=14.0,
+                     k_block_ns_per_tile=8.0,
+                     sme_enter_ns=40.0,
+                     sme_exit_ns=40.0,
+                     team_wake_ns=1500.0)
+
+
+def price_shape(shape: GemmShape, calls: int = 1, *,
+                kernel: GemmKernel | None = None,
+                rates: GemmRates | None = None,
+                memory_limit: int | None = None,
+                worker_budget: int | None = None,
+                resident_a: bool = False, resident_b: bool = False,
+                resident_c: bool = False
+                ) -> tuple[GemmPlan, GemmEstimate]:
+    """Price one remaining dense multiply with the GEMM selector."""
+    return choose(shape,
+                  kernel if kernel is not None else apple_m4_kernel(),
+                  rates if rates is not None else apple_m4_rates(),
+                  calls, memory_limit=memory_limit,
+                  worker_budget=worker_budget,
+                  resident_a=resident_a, resident_b=resident_b,
+                  resident_c=resident_c)

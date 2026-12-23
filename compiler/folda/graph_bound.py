@@ -21,10 +21,22 @@ def split_floor(shape,rank,model,calls):
     decoder work. Relax the tail charge and decoder work to zero. Ignore
     identities of heads and solve a min-plus recurrence over subset sizes.
     """
-    tile,q = model["tile"],shape.q
+    q = shape.q
     costs = [0.]
+    gemm = bool(model.get("gemm"))
+    if gemm:
+        from .price import price_heads
+    else:
+        tile = model["tile"]
     for h in range(1,q):
         width = max(1,(rank or 0)+h-q)
+        if gemm:
+            priced = price_heads(shape.m, shape.k, shape.d, width, h, 0, calls,
+                                 worker_budget=model.get("workers"),
+                                 composed=model.get("composed", True),
+                                 tile=model.get("tile"))
+            costs.append(priced.prepare_ns + calls * priced.forward_ns)
+            continue
         low = Shape(shape.m,shape.k,h,shape.d,width,0,0)
         pack = predict(model["pack"],low.prep(tile))
         t = inf
