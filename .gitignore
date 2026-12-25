@@ -16,12 +16,13 @@ __pycache__/
 /output/*
 !/output/.gitignore
 
-# Local workspace links, research notes and full experiment snapshots
+# Local workspace links, research notes and paper drafts
 /references
 /proposals
-/experiments/
-/paper/draft/
-/paper/*Overleaf*.zip
+/paper/
+/figures/paper/
+/figures/native/
+/fusion/
 *.gguf
 *.safetensors
 /.vscode/
