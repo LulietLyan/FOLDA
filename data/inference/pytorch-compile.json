@@ -1,0 +1,74 @@
+{
+  "method": "pytorch-compile",
+  "model": "/Users/ai_group/LiangJM_Workspace/models/Qwen3-8B-fp16",
+  "dtype": "float16",
+  "device": "cpu",
+  "torch": "2.13.0",
+  "threads": 4,
+  "load_s": 0.34265383146703243,
+  "compile_s": 210.27580333314836,
+  "warm": 2,
+  "rounds": 5,
+  "check": {
+    "128": {
+      "finite": true,
+      "argmax": 220,
+      "logit_dtype": "torch.float16"
+    },
+    "512": {
+      "finite": true,
+      "argmax": 198,
+      "logit_dtype": "torch.float16"
+    }
+  },
+  "rows": [
+    {
+      "method": "pytorch-compile",
+      "cache": "static",
+      "length": 128,
+      "gen": 64,
+      "prefill_ms": 11117.535084486008,
+      "prefill_tok_s": 11.51334347292665,
+      "decode_ms": 14250.902082771063,
+      "decode_tok_s": 4.490943775227688,
+      "prefill_samples_s": [
+        11.028739500790834,
+        11.121465917676687,
+        11.094316208735108,
+        11.12493454106152,
+        11.117535084486008
+      ],
+      "decode_samples_s": [
+        14.228638583794236,
+        14.254467874765396,
+        14.233245292678475,
+        14.255295123904943,
+        14.250902082771063
+      ]
+    },
+    {
+      "method": "pytorch-compile",
+      "cache": "static",
+      "length": 512,
+      "gen": 64,
+      "prefill_ms": 48810.845874249935,
+      "prefill_tok_s": 10.489471977581617,
+      "decode_ms": 15151.175707578659,
+      "decode_tok_s": 4.224094633658497,
+      "prefill_samples_s": [
+        48.810845874249935,
+        48.68749591521919,
+        48.88339145667851,
+        48.81506062299013,
+        48.47040749900043
+      ],
+      "decode_samples_s": [
+        15.16577329300344,
+        15.132205916568637,
+        15.151175707578659,
+        15.15701574832201,
+        15.132444247603416
+      ]
+    }
+  ]
+}
