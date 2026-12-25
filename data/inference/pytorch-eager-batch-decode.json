@@ -1,0 +1,123 @@
+{
+  "method": "pytorch-eager",
+  "dtype": "float16",
+  "threads": 4,
+  "warm": 2,
+  "rounds": 5,
+  "compile_s": null,
+  "timer": "decode excludes prefill",
+  "throughput": "aggregate tokens across the batch",
+  "rows": [
+    {
+      "method": "pytorch-eager",
+      "length": 128,
+      "batch": 1,
+      "gen": 64,
+      "decode_ms": 14074.667332693934,
+      "decode_tok_s": 4.5471767457931245,
+      "decode_seq_tok_s": 4.5471767457931245
+    },
+    {
+      "method": "pytorch-eager",
+      "length": 128,
+      "batch": 2,
+      "gen": 64,
+      "decode_ms": 14420.478209853172,
+      "decode_tok_s": 8.876265969636195,
+      "decode_seq_tok_s": 4.438132984818098
+    },
+    {
+      "method": "pytorch-eager",
+      "length": 128,
+      "batch": 4,
+      "gen": 64,
+      "decode_ms": 18513.312876224518,
+      "decode_tok_s": 13.827887083827372,
+      "decode_seq_tok_s": 3.456971770956843
+    },
+    {
+      "method": "pytorch-eager",
+      "length": 128,
+      "batch": 8,
+      "gen": 64,
+      "decode_ms": 37692.90520809591,
+      "decode_tok_s": 13.583458138165206,
+      "decode_seq_tok_s": 1.6979322672706507
+    },
+    {
+      "method": "pytorch-eager",
+      "length": 128,
+      "batch": 16,
+      "gen": 64,
+      "decode_ms": 80348.26983511448,
+      "decode_tok_s": 12.74451835865771,
+      "decode_seq_tok_s": 0.7965323974161069
+    },
+    {
+      "method": "pytorch-eager",
+      "length": 512,
+      "batch": 1,
+      "gen": 64,
+      "decode_ms": 14685.80941669643,
+      "decode_tok_s": 4.357948423819106,
+      "decode_seq_tok_s": 4.357948423819106
+    },
+    {
+      "method": "pytorch-eager",
+      "length": 512,
+      "batch": 2,
+      "gen": 64,
+      "decode_ms": 15672.578001394868,
+      "decode_tok_s": 8.167131150255429,
+      "decode_seq_tok_s": 4.0835655751277145
+    },
+    {
+      "method": "pytorch-eager",
+      "length": 512,
+      "batch": 4,
+      "gen": 64,
+      "decode_ms": 21093.796333298087,
+      "decode_tok_s": 12.136269638475907,
+      "decode_seq_tok_s": 3.034067409618977,
+      "decode_samples_s": [
+        21.120132207870483,
+        21.081451250240207,
+        21.093796333298087,
+        21.095314083620906,
+        21.05453404225409
+      ]
+    },
+    {
+      "method": "pytorch-eager",
+      "length": 512,
+      "batch": 8,
+      "gen": 64,
+      "decode_ms": 47574.56404156983,
+      "decode_tok_s": 10.762053427386602,
+      "decode_seq_tok_s": 1.3452566784233253,
+      "decode_samples_s": [
+        45.9357270821929,
+        46.96182445809245,
+        47.57456404156983,
+        47.70296583138406,
+        47.63731862604618
+      ]
+    },
+    {
+      "method": "pytorch-eager",
+      "length": 512,
+      "batch": 16,
+      "gen": 64,
+      "decode_ms": 91747.31545895338,
+      "decode_tok_s": 11.161089508478588,
+      "decode_seq_tok_s": 0.6975680942799117,
+      "decode_samples_s": [
+        92.0135660842061,
+        91.69438475184143,
+        91.67560699954629,
+        91.99870979040861,
+        91.74731545895338
+      ]
+    }
+  ]
+}
