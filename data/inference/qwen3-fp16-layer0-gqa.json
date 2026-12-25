@@ -1,0 +1,29 @@
+{
+  "workers": 4,
+  "rows": [
+    {
+      "tokens": 128,
+      "leaf_attn": [
+        "attn"
+      ],
+      "native_attn": 1,
+      "compile_s": 0.8264911267906427,
+      "compiled_vs_hf": 0.0078125,
+      "compiled_ms": 31.942792236804962,
+      "hf_ms": 288.9820821583271,
+      "token_match": true
+    },
+    {
+      "tokens": 512,
+      "leaf_attn": [
+        "attn"
+      ],
+      "native_attn": 1,
+      "compile_s": 2.9853431675583124,
+      "compiled_vs_hf": 0.00390625,
+      "compiled_ms": 143.74246075749397,
+      "hf_ms": 1273.4722066670656,
+      "token_match": true
+    }
+  ]
+}
