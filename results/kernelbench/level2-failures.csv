@@ -1,5 +1,0 @@
-id,source,family,v1,route,status,runs,fx,backend,torch_ms,ms,ratio,wins,abs64,abs32,torch_abs64,prep_ms,first_ms,torch_first_ms,reason,transform
-14,14_Gemm_Divide_Sum_Scaling.py,matmul,0,partial,numerical_error,3,direct,contract,80.638042,0.500541,161.1017718828228,3,0.0007725306368229212,0.0205078125,0.020441967638362257,6.609125,0.519667,80.970125,FP64+PyTorch,sum
-18,18_Matmul_Sum_Max_AvgPool_LogSumExp_LogSumExp.py,Linear,1,partial,numerical_error,3,direct,contract,82.059542,0.544917,150.59090099960176,3,1.8819244331780283e-06,0.0001697540283203125,0.0001701508318419087,6.57275,0.552292,82.300708,PyTorch,sum
-55,55_Matmul_MaxPool_Sum_Scale.py,Linear,0,partial,numerical_error,3,direct,accelerate,255.042417,254.43875,1.0023725434903292,2,0.00028787610199287883,0.0003662109375,0.0003523753061926982,0.004792,255.978708,300.263458,FP64+PyTorch,bias
-56,56_Matmul_Sigmoid_Sum.py,Linear,0,partial,numerical_error,3,direct,accelerate,255.228708,253.654167,1.0062074320269299,2,0.001949522120412439,0.001953125,0.001949522120412439,0.005167,299.114167,255.641792,FP64+PyTorch,bias
