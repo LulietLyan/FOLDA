@@ -1,0 +1,5 @@
+device,case,independent_us,folda_us,gain,paired_gmean,wins,same,max_abs,first_le,last_le
+m4,original,108.292,108.292,1.0,1.0,0,5,0,,
+m4,constrained,113.292,87.75,1.29108,1.28958,5,0,0,1975,
+arm,original,1786.864,1801.324,0.99197,0.95967,0,4,0,,
+arm,constrained,2017.967,1556.87,1.29617,1.23367,5,0,0,796,
