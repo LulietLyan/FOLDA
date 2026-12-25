@@ -37,7 +37,7 @@ class Device:
         lib.folda_free_f16.restype = None
         lib.folda_f16_workspace_bytes.argtypes = [i,i,i,i]
         lib.folda_f16_workspace_bytes.restype = ct.c_longlong
-        lib.folda_arena_f16.argtypes = [p,p,p,ct.c_longlong,p,i,i,p,p,i]
+        lib.folda_arena_f16.argtypes = [p,p,p,ct.c_longlong,p,i,i,p,p,i,i,i,i]
         lib.folda_arena_f16.restype = i
         lib.folda_f16_sme.restype = i
         lib.folda_choose_schedule.argtypes = [i]*5+[ct.POINTER(i)]*4
@@ -101,7 +101,7 @@ class Bank:
             y = x.new_empty((s.q,s.m,s.d))
             status = self.lib.folda_arena_f16(
                 self.ptr,x.data_ptr(),arena.data_ptr(),arena.numel()*arena.element_size(),
-                y.data_ptr(),s.q,s.d,self.decoder.data_ptr(),self.bias.data_ptr(),args[0])
+                y.data_ptr(),s.q,s.d,self.decoder.data_ptr(),self.bias.data_ptr(),*args)
         else:
             _check(arena,(arena.numel(),))
             y = x.new_empty((s.q,s.m,s.d))
