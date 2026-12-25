@@ -124,7 +124,8 @@ def options(prefix,mask,shape,model):
                              shape.terms, model.get("calls", 1),
                              worker_budget=model.get("workers"),
                              composed=model.get("composed", True),
-                             tile=model.get("tile"))
+                             tile=model.get("tile"),
+                             item_bytes=model.get("elem_bytes", 4))
         tile = model.get("tile", 32)
         workers = model.get("workers", 1)
         rows = (shape.m + tile - 1) // tile
