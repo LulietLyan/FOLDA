@@ -1,5 +1,3 @@
-# Adapted from python/triton/compiler/compiler.py in triton-lang/triton-cpu.
-# Copyright 2018-2020 Philippe Tillet, 2020-2022 OpenAI. MIT, see ../LICENSE.triton.
 """Offline compilation. No JIT cache, device detection or Python runtime on target."""
 from .backend import CPUBackend, CPUTarget
 
