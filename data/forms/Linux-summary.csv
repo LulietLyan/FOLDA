@@ -1,0 +1,8 @@
+graph,candidates,base,base_us,best,best_us,auto,auto_us,gain,wins,regret_pct,single,search_us,bind_us,setup_us,first_setup_us,crossover,eager_us,hand_torch_us,paired_automatic_us,paired_manual_us,paired_inductor_us,first_inductor_us,inductor_gain,inductor_wins,manual_gain
+branch,6,keep_direct,860.463,keep_left,728.371,keep_left,728.371,1.18135,5,0.0,keep_direct,275.974,527.498,756.811,780.502,12,3093.027,2674.42,766.4835,764.723,3718.9445,13905489.857,4.85196,5,0.9977
+chain,4,keep_none_tile64,620.149,fold_none,45.69,fold_none,45.69,13.57297,5,0.0,fold_none,208.313,649.15,364.406,754.341,3,1524.443,119.262,87.001,31.3255,2754.885,9851640.395,31.66498,5,0.36006
+cross,14,keep_direct,819.653,fold_left_joined_tile64,89.631,fold_left_joined,98.362,8.33302,5,9.74105,fold_left_joined,449.887,680.63,1126.507,1146.768,4,2435.456,575.849,115.0965,74.751,3442.9075,13898104.767,29.91322,5,0.64946
+narrow,12,keep_before_tile64,67.731,keep_before_tile64,67.731,keep_direct,68.351,0.99093,2,0.91539,keep_direct,376.295,263.344,0.0,0.0,,529.508,776.392,105.4065,66.8405,1571.472,13800820.772,14.90868,5,0.63412
+norm,12,keep_direct_tile64,626.08,fold_left_joined,97.792,fold_left_joined,97.792,6.40216,5,0.0,keep_direct,414.456,817.172,2381.106,2730.652,8,2023.551,641.33,135.2465,91.826,3503.298,35094857.786,25.90306,5,0.67895
+reverse,14,keep_direct_tile64,621.939,fold_right,67.201,fold_right,67.201,9.25491,5,0.0,fold_right,443.387,655.28,870.283,877.794,4,1916.009,485.877,97.226,45.5405,3177.9395,14426120.238,32.68611,5,0.4684
+tail,6,keep_direct,462.096,keep_left,340.765,keep_left,340.765,1.35605,5,0.0,keep_direct,271.444,492.267,412.826,457.597,11,1583.874,1306.06,373.144,367.454,2925.2165,26600190.072,7.83938,5,0.98475
