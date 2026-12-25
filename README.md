@@ -8,7 +8,7 @@ FOLDA 是一个面向 Arm CPU 的实验性编译框架，主要研究深度学�
 
 矩阵乘法使用 FOLDA 的 SME、NEON、GEMV 和行主序内核。Accelerate、OpenBLAS 和 MpGEMM 只用于对照实验。
 
-体积扫描的构建、计时和绘图见 [GEMM 体积实验](benchmarks/gemm/README.md)。
+体积扫描的构建、计时和绘图见 [GEMM 体积实验](experiments/gemm/README.md)。
 
 ## 实验结果
 
@@ -20,8 +20,10 @@ FOLDA 是一个面向 Arm CPU 的实验性编译框架，主要研究深度学�
 | llama.cpp 预填充 | 相对上游实现，Apple M4 上的 Qwen3-4B 在 512 词元时加速 1.400×，鲲鹏上的 Qwen3-8B 在 157 词元时加速 1.047×。 |
 | llama.cpp 生成请求 | Apple M4，Qwen3-4B 输入 512 个词元、贪心生成 16 个词元，复测耗时由 6.947 s 降至 5.914 s。 |
 | 计算图变换 | 归一化投影实验中，相较于相同矩阵库执行原始计算图，Apple M4 和 Linux Arm 分别获得 5.12× 和 6.40× 加速。 |
+| FP16 融合算子 | Apple M4，12 个构造低秩图，词元数 32/64/128/512。数据和相对性能图见 [融合数据](data/fusion/) 与 [融合图](figures/fusion/)。 |
+| Qwen3-8B FP16 推理 | Apple M4，CPU，4 线程。对照为 PyTorch、torch.compile 和 llama.cpp。测量保存在 [推理数据](data/inference/)，图见 [推理图](figures/inference/)。 |
 
-上述结果来自不同实验路径，具体测试条件、数值校验和性能数据见 [实验结果](results/README.md)。
+上述结果来自不同实验路径，具体测试条件、数值校验和性能数据见 [实验数据](data/README.md)。当前采纳的图表在 [figures/](figures/)。
 
 ## 算法与实现
 
@@ -154,12 +156,12 @@ $$
 
 ### KernelBench
 
-在固定版本的 Level 2 原题上测量完整前向时间。部分生成的程序须同时通过单精度和双精度参考校验。另行开展的[多消费者需求审计](results/kernelbench/demands.csv)仅在第 18、51 题匹配到单个归约，100 个原题均不适用联合投影。
+在固定版本的 Level 2 原题上测量完整前向时间。部分生成的程序须同时通过单精度和双精度参考校验。另行开展的[多消费者需求审计](data/kernelbench/demands.csv)仅在第 18、51 题匹配到单个归约，100 个原题均不适用联合投影。
 
-- [逐项性能数据](results/kernelbench/level2.csv)
-- [分组统计](results/kernelbench/level2-groups.csv)
-- [数值失败记录](results/kernelbench/level2-failures.csv)
-- [评测方法](benchmarks/kernelbench/README.md)
+- [逐项性能数据](data/kernelbench/level2.csv)
+- [分组统计](data/kernelbench/level2-groups.csv)
+- [数值失败记录](data/kernelbench/level2-failures.csv)
+- [评测方法](experiments/kernelbench/README.md)
 
 ### llama.cpp
 
@@ -169,13 +171,13 @@ M4 上测试了 128、157、311、512 四种输入长度。每个长度比较 11
 
 鲲鹏上的 8B 模型仅比较了 157 词元下的两种布局。自动选择的跨块复用方案比相同分块的原布局慢 0.53%。
 
-详见[注意力实验与复现](benchmarks/native/transfer.md)、[整模型数据](results/native/transfer-model.csv)和[分阶段服务测试](benchmarks/pipeline/README.md)。
+详见[注意力实验与复现](experiments/native/transfer.md)、[整模型数据](data/native/transfer-model.csv)和[分阶段服务测试](experiments/pipeline/README.md)。
 
 ### 跨平台测试
 
-两台设备使用同一套注意力求解算法，各用 48 个测量点拟合执行成本。在鲲鹏 397 词元的[单层复测](results/native/transfer-repeat.csv)中，默认方案比实测最快方案慢 24.28%，改用等高分块后慢 32.07%。
+两台设备使用同一套注意力求解算法，各用 48 个测量点拟合执行成本。在鲲鹏 397 词元的[单层复测](data/native/transfer-repeat.csv)中，默认方案比实测最快方案慢 24.28%，改用等高分块后慢 32.07%。
 
-计算图变换实验在各设备上使用相同矩阵库对照原图和改写后的程序。详见 [M4 实验结果](results/forms/M4-summary.csv) 和 [Linux Arm 实验结果](results/forms/Linux-summary.csv)。
+计算图变换实验在各设备上使用相同矩阵库对照原图和改写后的程序。详见 [M4 实验结果](data/forms/M4-summary.csv) 和 [Linux Arm 实验结果](data/forms/Linux-summary.csv)。
 
 ## 快速开始
 
@@ -193,19 +195,19 @@ Python 代码生成和公开实验数据复算可以在 x86 或 Arm 平台上进
 
 ```bash
 # 仅复算公开实验数据，使用 Python 标准库
-python3 -B results/verify.py
+python3 -B data/verify.py
 
 # 复算当前 GEMM 体积汇总
-python3 -B benchmarks/gemm/summarize.py
+python3 -B experiments/gemm/summarize.py
 
 # 运行计划器测试
 PYTHONPATH=compiler python3 -B -m unittest compiler.tests.test_gemm_plan compiler.tests.test_fused_plan compiler.tests.test_price
 
 # 运行全部测试并复算公开数据
-python3 -B benchmarks/check.py
+python3 -B experiments/check.py
 ```
 
-GEMM 体积扫描必须在 Apple M4 上构建和计时。命令见 [benchmarks/gemm/README.md](benchmarks/gemm/README.md)。
+GEMM 体积扫描必须在 Apple M4 上构建和计时。命令见 [experiments/gemm/README.md](experiments/gemm/README.md)。
 
 ### 生成代码
 
@@ -223,25 +225,24 @@ PYTHONPATH=compiler python3 -B -m folda \
 
 | 目录 | 说明 |
 |---|---|
-| `compiler/` | 编译器实现，包括计算图分析、变换及 Arm 原生代码生成。 |
+| `compiler/` | FOLDA 项目本身：计算图分析、变换及 Arm 原生代码生成。 |
 | `examples/` | JSON 格式的计算图输入示例。 |
-| `benchmarks/` | 各项实验的构建、测试与评测程序。 |
-| `results/` | 实验数据、性能对照、数值校验及可视化结果。 |
-| [paper/](paper/README.md) | 论文材料、图表与数据。 |
+| `experiments/` | 已采纳实验的构建、测量、复算与绘图程序。 |
+| `data/` | 已采纳实验保存的测量、校验记录和汇总表。 |
+| `figures/` | 已采纳实验导出的图表。 |
 | `output/` | 本地代码生成结果，不纳入版本控制。 |
-| `experiments/` | 历史实验文件，不纳入版本控制。 |
+| `fusion/` | 本地融合测量的临时构建与日志，不纳入版本控制。 |
 
 ## 相关文档
 
 - [编译器实现](compiler/README.md)
-- [GEMM 体积实验](benchmarks/gemm/README.md)
-- [计算表示搜索](benchmarks/forms/README.md)
-- [原生算子与调度](benchmarks/native/README.md)
-- [实验复现](benchmarks/README.md)
-- [完整实验数据](results/README.md)
+- [GEMM 体积实验](experiments/gemm/README.md)
+- [计算表示搜索](experiments/forms/README.md)
+- [原生算子与调度](experiments/native/README.md)
+- [实验复现](experiments/README.md)
+- [完整实验数据](data/README.md)
+- [图表产物](figures/)
 
 ## License
 
 本项目采用 MIT License。详见 [LICENSE](LICENSE)。
-
-第三方代码及其许可证信息见 [NOTICE](compiler/NOTICE.md)。KernelBench 使用的许可证见 [LICENSE.KernelBench](benchmarks/kernelbench/LICENSE.KernelBench)。
