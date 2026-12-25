@@ -1,0 +1,202 @@
+{
+  "method": "folda-compiled",
+  "dtype": "float16",
+  "workers": 4,
+  "threads": 4,
+  "warm": 2,
+  "rounds": 5,
+  "timer": "decode excludes prefill and compile",
+  "throughput": "aggregate tokens across the batch",
+  "rows": [
+    {
+      "method": "folda-compiled",
+      "length": 128,
+      "batch": 1,
+      "gen": 64,
+      "decode_ms": 14215.695956721902,
+      "decode_tok_s": 4.502065899189238,
+      "decode_seq_tok_s": 4.502065899189238,
+      "decode_samples_s": [
+        14.745880708098412,
+        14.271865457296371,
+        14.20168025046587,
+        14.197703124955297,
+        14.215695956721902
+      ],
+      "prefill_compile_s": 56.67105283215642,
+      "decode_compile_s": 43.901464542374015,
+      "match": true
+    },
+    {
+      "method": "folda-compiled",
+      "length": 128,
+      "batch": 2,
+      "gen": 64,
+      "decode_ms": 23362.004375085235,
+      "decode_tok_s": 5.478981937718818,
+      "decode_seq_tok_s": 2.739490968859409,
+      "decode_samples_s": [
+        22.661180667579174,
+        23.362004375085235,
+        20.3562337923795,
+        23.500539960339665,
+        26.434521874412894
+      ],
+      "prefill_compile_s": 56.67105283215642,
+      "decode_compile_s": 46.94328937493265,
+      "match": true
+    },
+    {
+      "method": "folda-compiled",
+      "length": 128,
+      "batch": 4,
+      "gen": 64,
+      "decode_ms": 21530.776917934418,
+      "decode_tok_s": 11.889956455159803,
+      "decode_seq_tok_s": 2.9724891137899507,
+      "decode_samples_s": [
+        21.530776917934418,
+        21.29511679150164,
+        21.42789196036756,
+        21.765966542065144,
+        21.66891549900174
+      ],
+      "prefill_compile_s": 56.67105283215642,
+      "decode_compile_s": 48.00935295969248,
+      "match": true
+    },
+    {
+      "method": "folda-compiled",
+      "length": 128,
+      "batch": 8,
+      "gen": 64,
+      "decode_ms": 26320.92045992613,
+      "decode_tok_s": 19.45220725770306,
+      "decode_seq_tok_s": 2.4315259072128823,
+      "decode_samples_s": [
+        30.317757416516542,
+        35.73332154005766,
+        25.15602129139006,
+        26.32092045992613,
+        24.58995762653649
+      ],
+      "prefill_compile_s": 56.67105283215642,
+      "decode_compile_s": 46.69884799979627,
+      "match": true
+    },
+    {
+      "method": "folda-compiled",
+      "length": 128,
+      "batch": 16,
+      "gen": 64,
+      "decode_ms": 29211.95678971708,
+      "decode_tok_s": 35.0541392133121,
+      "decode_seq_tok_s": 2.190883700832006,
+      "decode_samples_s": [
+        28.843516083434224,
+        29.211956789717078,
+        29.93217941559851,
+        28.980706583708525,
+        29.596216335892677
+      ],
+      "prefill_compile_s": 56.67105283215642,
+      "decode_compile_s": 47.37002666853368,
+      "match": true
+    },
+    {
+      "method": "folda-compiled",
+      "length": 512,
+      "batch": 1,
+      "gen": 64,
+      "decode_ms": 16194.63749974966,
+      "decode_tok_s": 3.9519254445176264,
+      "decode_seq_tok_s": 3.9519254445176264,
+      "decode_samples_s": [
+        16.11852995865047,
+        16.41600795648992,
+        16.19463749974966,
+        14.941595748066902,
+        18.17959158308804
+      ],
+      "prefill_compile_s": 137.67215137556195,
+      "decode_compile_s": 45.31128162518144,
+      "match": true
+    },
+    {
+      "method": "folda-compiled",
+      "length": 512,
+      "batch": 2,
+      "gen": 64,
+      "decode_ms": 21617.738666012883,
+      "decode_tok_s": 5.921063344208147,
+      "decode_seq_tok_s": 2.9605316721040733,
+      "decode_samples_s": [
+        22.36880029179156,
+        21.41690825112164,
+        21.415555333718657,
+        21.617738666012883,
+        22.497400000691414
+      ],
+      "prefill_compile_s": 137.67215137556195,
+      "decode_compile_s": 47.47870337404311,
+      "match": true
+    },
+    {
+      "method": "folda-compiled",
+      "length": 512,
+      "batch": 4,
+      "gen": 64,
+      "decode_ms": 28506.69291615486,
+      "decode_tok_s": 8.980347203127296,
+      "decode_seq_tok_s": 2.245086800781824,
+      "decode_samples_s": [
+        30.414271207526326,
+        29.352816874161363,
+        26.579745875671506,
+        28.50669291615486,
+        28.27514603920281
+      ],
+      "prefill_compile_s": 137.67215137556195,
+      "decode_compile_s": 50.76918566599488,
+      "match": true
+    },
+    {
+      "method": "folda-compiled",
+      "length": 512,
+      "batch": 8,
+      "gen": 64,
+      "decode_ms": 28225.045207887888,
+      "decode_tok_s": 18.13991780097891,
+      "decode_seq_tok_s": 2.267489725122364,
+      "decode_samples_s": [
+        31.294403539970517,
+        28.225045207887888,
+        28.347420876845717,
+        28.1101745814085,
+        28.224031999707222
+      ],
+      "prefill_compile_s": 137.67215137556195,
+      "decode_compile_s": 50.11043733544648,
+      "match": true
+    },
+    {
+      "method": "folda-compiled",
+      "length": 512,
+      "batch": 16,
+      "gen": 64,
+      "decode_ms": 40770.81383392215,
+      "decode_tok_s": 25.11600588036364,
+      "decode_seq_tok_s": 1.5697503675227276,
+      "decode_samples_s": [
+        39.149651665240526,
+        41.95024483278394,
+        39.55608949996531,
+        45.155172208324075,
+        40.77081383392215
+      ],
+      "prefill_compile_s": 137.67215137556195,
+      "decode_compile_s": 52.742464039474726,
+      "match": true
+    }
+  ]
+}
