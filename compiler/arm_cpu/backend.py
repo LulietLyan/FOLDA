@@ -1,7 +1,4 @@
-# Derived from triton-lang/triton-cpu, revision 8261cd0638ca4745bb14133ca586e3bce19654ef
-# python/triton/backends/compiler.py and third_party/cpu/backend/compiler.py.
-# Copyright 2018-2020 Philippe Tillet, 2020-2022 OpenAI. MIT, see ../LICENSE.triton.
-"""CPU-only backend interface and stage registration, independent of libtriton."""
+"""CPU-only backend interface and stage registration."""
 from abc import ABCMeta, abstractmethod
 from dataclasses import dataclass
 import hashlib
