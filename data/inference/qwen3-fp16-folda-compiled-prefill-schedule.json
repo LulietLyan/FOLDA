@@ -1,0 +1,44 @@
+{
+  "method": "folda-compiled",
+  "dtype": "float16",
+  "workers": 4,
+  "threads": 4,
+  "warm": 2,
+  "rounds": 5,
+  "rows": [
+    {
+      "method": "folda-compiled",
+      "length": 128,
+      "prefill_ms": 1234.7213346511126,
+      "prefill_tok_s": 103.6671161401517,
+      "prefill_samples_s": [
+        1.2339045833796263,
+        1.233975874260068,
+        1.236168833449483,
+        1.2347213346511126,
+        1.2355112936347723
+      ],
+      "compile_s": 112.81294466368854,
+      "hf_argmax": 32926,
+      "folda_argmax": 32926,
+      "match": true
+    },
+    {
+      "method": "folda-compiled",
+      "length": 512,
+      "prefill_ms": 5583.7149154394865,
+      "prefill_tok_s": 91.69522580464715,
+      "prefill_samples_s": [
+        5.587299291044474,
+        5.581127416342497,
+        5.58300887607038,
+        5.585714666172862,
+        5.5837149154394865
+      ],
+      "compile_s": 204.88634024746716,
+      "hf_argmax": 220,
+      "folda_argmax": 220,
+      "match": true
+    }
+  ]
+}
