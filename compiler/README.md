@@ -6,31 +6,31 @@ FOLDA 的多消费者研究从冻结的 PyTorch FX 计算图推导共享线性�
 
 | 输入与问题 | 实现 | 验证 |
 |---|---|---|
-| 共享表示与 Arm 内核如何联合选择 | [读数求解](folda/readout_joint.py) · [多分支](folda/head_joint.py) | [联合编译](../benchmarks/native/heads.md) |
-| 多个 FX 区域如何共用临时存储 | [图求解](folda/graph_plan.py) · [代价](folda/graph_cost.py) · [剪枝](folda/graph_bound.py) · [GEMM 估值](folda/price.py) | [整图实验](../benchmarks/native/graph.md) · [估值测试](tests/test_price.py) |
-| 注意力如何自动决定每个切分点 | [逐行求解器](folda/row_range.py) · [穷举核对](tests/test_row_range.py) | [两机实测与模型内选择](../benchmarks/native/range.md) |
-| 共享 K/V 面板如何改变最优分块 | [布局定价](folda/row_layout.py) · [穷举核对](tests/test_row_layout.py) | [零试跑与迁移](../benchmarks/native/transfer.md) |
+| 共享表示与 Arm 内核如何联合选择 | [读数求解](folda/readout_joint.py) · [多分支](folda/head_joint.py) | [联合编译](../experiments/native/heads.md) |
+| 多个 FX 区域如何共用临时存储 | [图求解](folda/graph_plan.py) · [代价](folda/graph_cost.py) · [剪枝](folda/graph_bound.py) · [GEMM 估值](folda/price.py) | [整图实验](../experiments/native/graph.md) · [估值测试](tests/test_price.py) |
+| 注意力如何自动决定每个切分点 | [逐行求解器](folda/row_range.py) · [穷举核对](tests/test_row_range.py) | [两机实测与模型内选择](../experiments/native/range.md) |
+| 共享 K/V 面板如何改变最优分块 | [布局定价](folda/row_layout.py) · [穷举核对](tests/test_row_layout.py) | [零试跑与迁移](../experiments/native/transfer.md) |
 | JSON 描述如何生成原生程序 | [入口](folda/__main__.py) · [Arm 后端](arm_cpu/backend.py) | [示例](../examples/) |
-| FX 图如何匹配和替换投影 | [消费者分析](folda/consumer.py) · [图替换](folda/torch_cpu.py) | [KernelBench](../benchmarks/kernelbench/README.md) |
-| 怎样改写归一化投影 | [识别](folda/form_graph.py) · [候选](folda/forms.py) | [补充实验](../benchmarks/forms/README.md) |
-| 多个读者至少需要几个线性读数 | [逆向传播](folda/demand.py) · [精确消元](folda/demand_space.py) · [分组](folda/demand_groups.py) | [证明](../paper/theory.md) · [测试](tests/test_demand_space.py) |
-| 同一图怎样在不同设备选择执行方式 | [按形状和秩缓存的选择器](folda/readout_tuning.py) | [M4 与深超交叉复测](../paper/transfer.md) |
-| 怎样联合选择分块、执行重叠和地址 | [区间动态规划](folda/pipeline.py) · [穷举核对](tests/test_pipeline.py) | [Qwen3-4B 实机接入](../benchmarks/pipeline/README.md) |
+| FX 图如何匹配和替换投影 | [消费者分析](folda/consumer.py) · [图替换](folda/torch_cpu.py) | [KernelBench](../experiments/kernelbench/README.md) |
+| 怎样改写归一化投影 | [识别](folda/form_graph.py) · [候选](folda/forms.py) | [补充实验](../experiments/forms/README.md) |
+| 多个读者至少需要几个线性读数 | [逆向传播](folda/demand.py) · [精确消元](folda/demand_space.py) · [分组](folda/demand_groups.py) | [测试](tests/test_demand_space.py) |
+| 同一图怎样在不同设备选择执行方式 | [按形状和秩缓存的选择器](folda/readout_tuning.py) | [M4 与深超交叉复测](../experiments/paper/README.md) |
+| 怎样联合选择分块、执行重叠和地址 | [区间动态规划](folda/pipeline.py) · [穷举核对](tests/test_pipeline.py) | [Qwen3-4B 实机接入](../experiments/pipeline/README.md) |
 | 怎样在融合算子中联合选择后端、布局和面板生命周期 | [融合计划](folda/fused_plan.py) | [编译器测试](tests/test_fused_plan.py) |
 | 怎样按同一价格选择 SME 面板、GEMV 和行主序 GEMM | [计划器](folda/gemm_plan.py) · [README 中的模型](../README.md) | [计划器测试](tests/test_gemm_plan.py) |
 | 图上的投影头怎样按私有 A 打包和块恢复估值，并选出与 arena 相同的执行方案 | [估值](folda/price.py) | [估值测试](tests/test_price.py) |
-| 已分块任务何时可执行、何时能复用存储 | [行图](folda/row_graph.py) · [调度](folda/wave.py) · [队列](folda/row_queue.h) | [协作等待](../benchmarks/pipeline/README.md) |
+| 已分块任务何时可执行、何时能复用存储 | [行图](folda/row_graph.py) · [调度](folda/wave.py) · [队列](folda/row_queue.h) | [协作等待](../experiments/pipeline/README.md) |
 
-这些研究入口分别由对应驱动调用。JSON 入口不会自动运行所有实验变换。原版 llama.cpp 部署测量保留在[评测目录](../benchmarks/deployment/README.md)。
+这些研究入口分别由对应驱动调用。JSON 入口不会自动运行所有实验变换。原版 llama.cpp 部署测量保留在[评测目录](../experiments/deployment/README.md)。
 
 ## 从消费者发现变换
 
-[公共评测 v2](../benchmarks/kernelbench/README.md)新增一个可选的 PyTorch FX 前端。FX 用节点和数据依赖记录模型执行中的操作。原有 JSON 入口继续独立可用。
+[公共评测 v2](../experiments/kernelbench/README.md)新增一个可选的 PyTorch FX 前端。FX 用节点和数据依赖记录模型执行中的操作。原有 JSON 入口继续独立可用。
 
 1. [识别投影](folda/consumer.py)从 Linear 或静态权重转置的 matmul 向后遍历唯一使用者，记录通道向量、标量、激活和归约轴。只接受已知形状和广播方式。可合并的逐元素计算编译为一次 NEON 遍历，矩阵后端使用 FOLDA 自有实现和 [SME](folda/blocked.h)。Accelerate 只作为显式外部基线。
 2. 若消费者只需要各行的和或均值，且中间链为仿射运算，直接生成[参数压缩和动态内积](folda/contract.h)。遇到非线性就停止归约改写。其他消费者在原图继续执行。
 3. [空间归约](folda/spatial.py)根据转置卷积索引和裁剪条件生成不重叠的输入区间。每区拥有独立的卷积核系数和，代码按实际边界生成。仅在固定推理参数下允许跨越批归一化。
-4. 通过 [FX 适配器](folda/torch_cpu.py)替换局部图，[原生构建器](../benchmarks/kernelbench/native.py)保存 C++、汇编和命令。调用前必须 prepare，重用期间不得修改权重。只用于连续 CPU FP32 输入和推理模式。权重、形状或设备变化后重新编译和准备。通过测试的运行环境为 Apple M4。现阶段只处理首个匹配区域，不能自动证明任意图的别名关系或浮点误差上界。
+4. 通过 [FX 适配器](folda/torch_cpu.py)替换局部图，[原生构建器](../experiments/kernelbench/native.py)保存 C++、汇编和命令。调用前必须 prepare，重用期间不得修改权重。只用于连续 CPU FP32 输入和推理模式。权重、形状或设备变化后重新编译和准备。通过测试的运行环境为 Apple M4。现阶段只处理首个匹配区域，不能自动证明任意图的别名关系或浮点误差上界。
 
 ## 编译流程与边界
 
@@ -39,7 +39,7 @@ FOLDA 的多消费者研究从冻结的 PyTorch FX 计算图推导共享线性�
 3. [程序变换](arm_cpu/lowering.py)与[分块计划](arm_cpu/projection.py)决定投影组织、寄存器分配、权重准备和中间结果写回位置。
 4. 生成 functions.inc 和 metadata.json，前者给出 C++ 函数与调用表，后者记录各项选择。Clang 将其与[运行时](arm_cpu/runtime.h)及实验程序一起编译。
 
-JSON 入口使用专用算子描述，尚未支持自动搜索任意程序。FOLDA 保留成熟库作为对照与备选路径。[第三方代码归属](NOTICE.md)单独记录。旧实验使用冻结的源码快照。
+JSON 入口使用专用算子描述，尚未支持自动搜索任意程序。FOLDA 保留成熟库作为对照与备选路径。
 
 ## SME 代码生成
 
@@ -113,7 +113,7 @@ PYTHONPATH=compiler python3 -B -m folda examples/layout.json /tmp/arm-layout
 PYTHONPATH=compiler python3 -B -m folda examples/swiglu.json /tmp/arm-projections
 ```
 
-当前 GEMM 体积实验在 Apple M4 上构建和计时，命令见 [benchmarks/gemm](../benchmarks/gemm/README.md)。
+当前 GEMM 体积实验在 Apple M4 上构建和计时，命令见 [experiments/gemm](../experiments/gemm/README.md)。
 
 ## 实验性多消费者变换
 
@@ -121,4 +121,4 @@ PYTHONPATH=compiler python3 -B -m folda examples/swiglu.json /tmp/arm-projection
 
 对每个特征求和或均值，从一行系数开始反向传播。乘静态向量时系数逐项相乘，加常数时累计偏置，同一值被多次使用时将系数相加。于是 R 个观测量对 N 个输出特征的依赖可表示为矩阵 A 和偏置 c。对于投影权重 W 和偏置 b，离线形成 AW 和 Ab+c。推理保留 R 个输出以及归约之后的原图。若有分支仍需完整输出，或在归约前遇到非线性、动态权重、未知操作，放弃整段变换。实现仅接受首个合格的 nn.Linear 子图。该代数关系在实数上成立，有限精度的误差必须通过工作负载校验。测试需另装 PyTorch。
 
-[实验协议和边界](../paper/README.md) · [共享表示与恢复](../paper/theory.md)
+[实验协议和边界](../experiments/paper/README.md)
