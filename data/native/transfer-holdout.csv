@@ -1,0 +1,9 @@
+device,n,count,minimum,regular,best,minimum_pct,regular_pct,retest_best,retest_minimum_pct,retest_regular_pct
+m4,109,443,bankfree0,bankequal0,h256,5.69232,4.61621,h192,2.01862,1.76231
+m4,201,383,bankfree0,bankequal0,h192,6.80318,0.46817,bankequal0,3.81996,0.0
+m4,277,265,bankfree0,bankequal0,bankequal0,3.53274,0.0,bankequal0,2.48383,0.0
+m4,397,177,bankfree0,bankequal0,h64,2.08883,1.90298,bankfree0,0.0,0.42107
+linux,109,443,bankfree0,bankequal0,h64,2.03893,4.17862,h64,0.89744,0.26201
+linux,201,383,bankfree0,bankequal0,bankequal0,3.43242,0.0,bankequal0,3.38108,0.0
+linux,277,265,bankfree0,bankequal0,bankequal0,57.19052,0.0,bankequal0,3.0476,0.0
+linux,397,177,bankfree0,bankequal0,h96,37.34555,29.53905,bankequal0,4.35438,0.0
