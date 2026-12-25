@@ -74,9 +74,12 @@ FoldaGemmF16 *folda_bank_f16(int m, int n, int k, const void *weight);
 void folda_free_f16(FoldaGemmF16 *plan);
 long long folda_f16_workspace_bytes(int m, int n, int k, int workers);
 // X is FP16 [M,K], output is FP16 [Q,M,D]. Z stays FP32 in the workspace.
+// The schedule is the same (workers, matrix, axis, parts) tuple priced by the
+// graph model. Axis 2 owns row panels, axis 5 owns N panels, and axis 6 is
+// the M=1 packed GEMV. parts is unused and must be zero.
 int folda_arena_f16(FoldaGemmF16 *plan, const void *x, void *workspace, long long bytes,
                     void *output, int q, int d, const double *decoder, const float *bias,
-                    int workers);
+                    int workers, int matrix, int axis, int parts);
 // Runtime rows must be in 1..plan capacity. X is FP16 [rows,K], output is FP16 [rows,N].
 // bias may be null. The packed bank keeps the capacity passed to folda_bank_f16.
 int folda_linear_f16(FoldaGemmF16 *plan, int rows, const void *x, void *workspace,
