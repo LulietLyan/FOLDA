@@ -98,11 +98,35 @@ def _sme_issued_flops(m: int, n: int, k: int, tile: int, lanes: int) -> int:
     return issued
 
 
+def _peak_flops_per_ns(rate_ns_per_flop: float, fallback: float) -> float:
+    """GemmRates store nanoseconds per flop. The roof divides by flops per ns."""
+    if rate_ns_per_flop > 0:
+        return 1.0 / rate_ns_per_flop
+    return fallback
+
+
 def _graph_schedules(m: int, n: int, k: int, workers: int, *,
-                     sme: bool, tile: int) -> tuple[tuple[int, int, int, int], ...]:
+                     sme: bool, tile: int, item_bytes: int = 4
+                     ) -> tuple[tuple[int, int, int, int], ...]:
     mr, nr = _ceil_div(m, tile), _ceil_div(n, tile)
     budget = max(1, min(workers, 64, max(1, mr * nr)))
     found = []
+    if item_bytes == 2:
+        # The FP16 bank executes packed GEMV, SME row panels and SME
+        # B-stationary panels. Other FP32 members are not in this runtime.
+        if m == 1:
+            gemv_budget = min(budget, nr)
+            for p in range(1, gemv_budget + 1):
+                found.append((p, 0, 6, 0))
+        if sme:
+            for p in range(1, budget + 1):
+                if p <= mr:
+                    found.append((p, p, 2, 0))
+                if p <= nr:
+                    found.append((p, p, 5, 0))
+        elif m != 1:
+            found.append((1, 0, 2, 0))
+        return tuple(found)
     if m == 1 or n == 1:
         gemv_budget = min(budget, nr if m == 1 else mr)
         for p in range(1, gemv_budget + 1):
@@ -124,13 +148,15 @@ def _graph_schedules(m: int, n: int, k: int, workers: int, *,
     return tuple(found)
 
 
-def _pack_a_bytes(m: int, n: int, k: int, tile: int, axis: int) -> int:
+def _pack_a_bytes(m: int, n: int, k: int, tile: int, axis: int,
+                  item_bytes: int = 4) -> int:
     if axis == 7:
         return 0
     if axis == 6 and m == 1:
-        return k * 4
+        # FP16 GEMV reads the caller row directly. FP32 packs a compact K vector.
+        return 0 if item_bytes == 2 else k * 4
     row_panels = _ceil_div(m, tile)
-    panel = tile * k * 4
+    panel = tile * k * item_bytes
     if axis == 5:
         # Each worker keeps one private A panel and rebuilds every row
         # panel when it advances to the next owned N panel.
@@ -140,11 +166,13 @@ def _pack_a_bytes(m: int, n: int, k: int, tile: int, axis: int) -> int:
 
 def _multiply_ns(m: int, n: int, k: int, schedule: tuple[int, int, int, int], *,
                  rates: GemmRates, sme: bool, tile: int, lanes: int,
-                 resident_c: bool) -> float:
+                 resident_c: bool, item_bytes: int = 4) -> float:
     workers, matrix, axis, _ = schedule
     sme_path = bool(matrix) and sme and lanes > 0
     mt, nt = _ceil_div(m, tile), _ceil_div(n, tile)
     tiles = mt * nt
+    # Both banks accumulate the multiply in FP32. Operand traffic follows the
+    # stored element size.
     output = m * n * 4
     if axis == 6:
         issued = 2 * m * n * k
@@ -154,12 +182,12 @@ def _multiply_ns(m: int, n: int, k: int, schedule: tuple[int, int, int, int], *,
         issued = _sme_issued_flops(m, n, k, tile, lanes)
     else:
         issued = 2 * mt * tile * nt * tile * k
-    unique = ((k * 4 if axis == 6 and m == 1 else m * k * 4) +
-              n * k * 4 + (0 if resident_c else output))
+    unique = ((k * item_bytes if axis == 6 and m == 1 else m * k * item_bytes) +
+              n * k * item_bytes + (0 if resident_c else output))
     if axis == 7:
-        peak = _live_peak(m, n, rates.live_flop_ns or 80.0)
+        peak = _live_peak(m, n, _peak_flops_per_ns(rates.live_flop_ns, 80.0))
     elif axis == 6:
-        peak = rates.gemv_flop_ns or 80.0
+        peak = _peak_flops_per_ns(rates.gemv_flop_ns, 80.0)
     elif sme_path:
         peak = 1.0 / rates.flop_ns if rates.flop_ns else 2500.0
     else:
@@ -172,7 +200,7 @@ def _multiply_ns(m: int, n: int, k: int, schedule: tuple[int, int, int, int], *,
     sat_workers = sat / (1.0 + rates.worker_coordination * max(0.0, sat - 1.0))
     compute_workers = min(raw_workers, sat_workers)
     cache = rates.cache_bytes or (512 * 1024)
-    full_panel = tile * k * 4
+    full_panel = tile * k * item_bytes
     intra = max(0.0, (full_panel - cache) / cache)
     inter = max(0.0, (full_panel - cache) / max(cache, full_panel))
     visits = 1
@@ -191,7 +219,7 @@ def _multiply_ns(m: int, n: int, k: int, schedule: tuple[int, int, int, int], *,
     launch = 420.0 + (180.0 + rates.team_wake_ns) * max(0, workers - 1) + (
         tiles * 14.0 / max(1, workers))
     streaming = 80.0 * workers if sme_path and axis not in (6, 7) else 0.0
-    pack = _pack_a_bytes(m, n, k, tile, axis) * rates.pack_a_ns_per_byte
+    pack = _pack_a_bytes(m, n, k, tile, axis, item_bytes) * rates.pack_a_ns_per_byte
     chain = 0.0
     if axis == 6:
         panels = nt if m == 1 else mt
@@ -205,14 +233,14 @@ def _multiply_ns(m: int, n: int, k: int, schedule: tuple[int, int, int, int], *,
 
 def _decode_ns(m: int, d: int, width: int, consumers: int, terms: int,
                schedule: tuple[int, int, int, int], *,
-               rates: GemmRates, resident: bool) -> float:
+               rates: GemmRates, resident: bool, item_bytes: int = 4) -> float:
     workers, _, axis, _ = schedule
     identity = width == consumers and terms == 0
     issued = m * consumers * d if identity else 2 * m * d * terms
     peak = (1.0 / rates.neon_flop_ns) if rates.neon_flop_ns else 600.0
     decode_workers = workers if axis == 2 else 1
     mid = m * width * d * 4
-    delivered = m * consumers * d * 4
+    delivered = m * consumers * d * item_bytes
     traffic = delivered + (0 if resident else mid)
     return issued / (peak * decode_workers) + traffic / _bandwidth(rates)
 
@@ -309,12 +337,13 @@ def choose_head_schedule(m: int, k: int, d: int, width: int, consumers: int,
                          rates: GemmRates | None = None,
                          composed: bool = True,
                          sme: bool | None = None,
-                         tile: int | None = None
+                         tile: int | None = None,
+                         item_bytes: int = 4
                          ) -> tuple[int, int, int, int]:
     """Return the graph schedule with the lowest T(G, p)."""
     return price_heads(m, k, d, width, consumers, terms, 1, kernel=kernel,
                        rates=rates, worker_budget=workers, composed=composed,
-                       sme=sme, tile=tile).schedule
+                       sme=sme, tile=tile, item_bytes=item_bytes).schedule
 
 
 def price_heads(m: int, k: int, d: int, width: int, consumers: int,
@@ -325,29 +354,35 @@ def price_heads(m: int, k: int, d: int, width: int, consumers: int,
                 worker_budget: int | None = None,
                 composed: bool = True,
                 sme: bool | None = None,
-                tile: int | None = None) -> LinearPrice:
+                tile: int | None = None,
+                item_bytes: int = 4) -> LinearPrice:
     """Price one frozen head group as a multiply followed by a block decode."""
     if min(m, k, d, width, consumers) <= 0 or width > consumers or terms < 0:
         raise ValueError("invalid head group")
+    if item_bytes not in (2, 4):
+        raise ValueError("head pricing stores FP16 or FP32 operands")
     kernel = _kernel(kernel)
     rates = _rates(rates)
     sme = kernel.isa == "sme" if sme is None else sme
     tile = kernel.mr if tile is None else tile
     lanes = kernel.svl_fp32 if sme else 0
     budget = 10 if worker_budget is None else worker_budget
-    compute_shape = _require_shape(m, width * d, k)
-    mid_bytes = m * width * d * compute_shape.item_bytes
+    compute_shape = GemmShape(m, width * d, k, item_bytes)
+    # The multiply writes an FP32 panel on both the FP32 and FP16 banks.
+    mid_bytes = m * width * d * 4
     resident = _resident(mid_bytes, rates, composed)
     compute_plan, compute = price_shape(
         compute_shape, calls, kernel=kernel, rates=rates,
         memory_limit=memory_limit, worker_budget=worker_budget,
         resident_c=resident)
     best = None
-    for schedule in _graph_schedules(m, width * d, k, budget, sme=sme, tile=tile):
+    for schedule in _graph_schedules(m, width * d, k, budget, sme=sme, tile=tile,
+                                     item_bytes=item_bytes):
         multiply = _multiply_ns(m, width * d, k, schedule, rates=rates, sme=sme,
-                                tile=tile, lanes=lanes, resident_c=resident)
+                                tile=tile, lanes=lanes, resident_c=resident,
+                                item_bytes=item_bytes)
         decode = _decode_ns(m, d, width, consumers, terms, schedule,
-                            rates=rates, resident=resident)
+                            rates=rates, resident=resident, item_bytes=item_bytes)
         forward = multiply + decode
         key = (forward, schedule[0], schedule[2], schedule[1])
         if best is None or key < best[0]:
