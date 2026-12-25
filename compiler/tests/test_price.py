@@ -82,6 +82,20 @@ class PriceTests(unittest.TestCase):
         full = price_heads(128, 2560, 9728, 2, 2, 0, worker_budget=10)
         self.assertLess(swiglu.forward_ns, full.forward_ns)
 
+    def test_gemv_peak_uses_flops_per_nanosecond(self):
+        # apple_m4_rates stores 1/80 ns per flop. Treating that value as
+        # flops per nanosecond prices GEMV thousands of times too slowly.
+        schedule = choose_head_schedule(1, 4096, 4096, 1, 1, 0, 4)
+        self.assertEqual(schedule[2], 6)
+        self.assertGreaterEqual(schedule[0], 1)
+
+    def test_fp16_decode_row_selects_packed_gemv(self):
+        schedule = choose_head_schedule(1, 4096, 4096, 1, 1, 0, 4, item_bytes=2)
+        self.assertEqual(schedule[2], 6)
+        prefill = choose_head_schedule(128, 4096, 4096, 1, 1, 0, 4, item_bytes=2)
+        self.assertIn(prefill[2], (2, 5))
+        self.assertGreater(prefill[1], 0)
+
     def test_gemm_model_marks_the_shared_price(self):
         self.assertEqual(gemm_model(tile=8, workers=2),
                          {"gemm": True, "tile": 8, "workers": 2,
