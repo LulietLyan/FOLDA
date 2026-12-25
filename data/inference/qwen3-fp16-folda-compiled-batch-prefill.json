@@ -1,0 +1,141 @@
+{
+  "method": "folda-compiled",
+  "dtype": "float16",
+  "workers": 4,
+  "threads": 4,
+  "warm": 2,
+  "rounds": 5,
+  "timer": "batched prefill latency",
+  "rows": [
+    {
+      "method": "folda-compiled",
+      "length": 128,
+      "batch": 1,
+      "prefill_ms": 1240.005750209093,
+      "prefill_tok_s": 103.22532776837228,
+      "compile_s": 107.80606870912015,
+      "protocol": "identical prompts; compiled single-sequence prefill repeated once per sequence",
+      "source": "batch-prefill.log median"
+    },
+    {
+      "method": "folda-compiled",
+      "length": 128,
+      "batch": 2,
+      "prefill_ms": 2479.531252756715,
+      "prefill_tok_s": 103.24532095144278,
+      "compile_s": 107.80606870912015,
+      "protocol": "identical prompts; compiled single-sequence prefill repeated once per sequence",
+      "source": "batch-prefill.log median"
+    },
+    {
+      "method": "folda-compiled",
+      "length": 128,
+      "batch": 4,
+      "prefill_ms": 4951.027791947126,
+      "prefill_tok_s": 103.41287133002379,
+      "compile_s": 107.80606870912015,
+      "protocol": "identical prompts; compiled single-sequence prefill repeated once per sequence",
+      "source": "batch-prefill.log median"
+    },
+    {
+      "method": "folda-compiled",
+      "length": 128,
+      "batch": 8,
+      "prefill_ms": 9910.952750593424,
+      "prefill_tok_s": 103.32003650594413,
+      "compile_s": 107.80606870912015,
+      "protocol": "identical prompts; compiled single-sequence prefill repeated once per sequence",
+      "source": "batch-prefill.log median"
+    },
+    {
+      "method": "folda-compiled",
+      "length": 128,
+      "batch": 16,
+      "prefill_ms": 19842.326544225216,
+      "prefill_tok_s": 103.21370306225693,
+      "compile_s": 107.80606870912015,
+      "protocol": "identical prompts; compiled single-sequence prefill repeated once per sequence",
+      "source": "batch-prefill.log median"
+    },
+    {
+      "method": "folda-compiled",
+      "length": 512,
+      "batch": 1,
+      "prefill_ms": 5569.80424746871,
+      "prefill_tok_s": 91.92423597879349,
+      "prefill_samples_s": [
+        5.5639645010232925,
+        5.568997083231807,
+        5.56980424746871,
+        5.573205955326557,
+        5.5731984581798315
+      ],
+      "compile_s": 210.25615395978093,
+      "protocol": "identical prompts; compiled single-sequence prefill repeated once per sequence"
+    },
+    {
+      "method": "folda-compiled",
+      "length": 512,
+      "batch": 2,
+      "prefill_ms": 11168.61579194665,
+      "prefill_tok_s": 91.68548896975894,
+      "prefill_samples_s": [
+        11.16861579194665,
+        11.168071668595076,
+        11.163843831047416,
+        11.171376626938581,
+        11.180491456761956
+      ],
+      "compile_s": 210.25615395978093,
+      "protocol": "identical prompts; compiled single-sequence prefill repeated once per sequence"
+    },
+    {
+      "method": "folda-compiled",
+      "length": 512,
+      "batch": 4,
+      "prefill_ms": 22390.60021005571,
+      "prefill_tok_s": 91.46695402476236,
+      "prefill_samples_s": [
+        22.371131043881178,
+        22.3955893330276,
+        22.386649001389742,
+        22.39060021005571,
+        22.39766125008464
+      ],
+      "compile_s": 210.25615395978093,
+      "protocol": "identical prompts; compiled single-sequence prefill repeated once per sequence"
+    },
+    {
+      "method": "folda-compiled",
+      "length": 512,
+      "batch": 8,
+      "prefill_ms": 44908.037543296814,
+      "prefill_tok_s": 91.2086170777549,
+      "prefill_samples_s": [
+        44.876070875674486,
+        44.908037543296814,
+        44.9071685411036,
+        44.92926912382245,
+        44.929211750626564
+      ],
+      "compile_s": 210.25615395978093,
+      "protocol": "identical prompts; compiled single-sequence prefill repeated once per sequence"
+    },
+    {
+      "method": "folda-compiled",
+      "length": 512,
+      "batch": 16,
+      "prefill_ms": 90258.70350003242,
+      "prefill_tok_s": 90.761330290957,
+      "prefill_samples_s": [
+        90.15014600008726,
+        90.24458220787346,
+        90.25870350003242,
+        90.2630529999733,
+        90.27404116466641
+      ],
+      "compile_s": 210.25615395978093,
+      "protocol": "identical prompts; compiled single-sequence prefill repeated once per sequence"
+    }
+  ]
+}
