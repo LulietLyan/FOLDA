@@ -195,13 +195,14 @@ class _Region:
                     break
 
 
-def _schedule(device, shape, mode, composed=True):
+def _schedule(device, shape, mode, composed=True, item_bytes=4):
     if mode != "gemm":
         return shape.modes(device.tile, device.sme, device.workers)[mode]
     from .price import choose_head_schedule
     schedule = choose_head_schedule(
         shape.m, shape.k, shape.d, shape.w, shape.q, shape.terms,
-        device.workers, composed=composed, sme=device.sme, tile=device.tile)
+        device.workers, composed=composed, sme=device.sme, tile=device.tile,
+        item_bytes=item_bytes)
     if schedule is None:
         raise RuntimeError("graph schedule missing")
     return schedule
@@ -252,7 +253,9 @@ def _lower(gm,device,plans,label,composed=True):
     for i,key in enumerate(label.keys):
         prefix,mode = key.split(".")
         reg,ids,layout,shape = plans[prefix]
-        schedule = _schedule(device, shape, mode, composed)
+        schedule = _schedule(
+            device, shape, mode, composed,
+            2 if reg.weights.dtype == torch.float16 else 4)
         start = now()
         bank = Bank(device,reg.m,reg.weights,reg.bias,ids,layout)
         pack_ns += now()-start
