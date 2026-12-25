@@ -1,0 +1,5 @@
+device,n,count,minimum,regular,best,minimum_pct,regular_pct,minimum_cpu_wall,regular_cpu_wall,best_cpu_wall
+linux,109,443,bankfree0,bankequal0,bankequal0,2.17405,0.0,3.7168,3.7197,3.7197
+linux,201,383,bankfree0,bankequal0,bankequal0,7.33663,0.0,3.7045,3.8124,3.8124
+linux,277,265,bankfree0,bankequal0,bankequal0,7.88912,0.0,3.6981,3.8095,3.8095
+linux,397,177,bankfree0,bankequal0,h62,24.27777,32.06814,3.1072,2.6722,3.815
