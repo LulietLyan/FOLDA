@@ -1,0 +1,65 @@
+{
+  "method": "folda-compiled",
+  "dtype": "float16",
+  "workers": 4,
+  "threads": 4,
+  "warm": 2,
+  "rounds": 5,
+  "timer": "decode excludes prefill and compile",
+  "rows": [
+    {
+      "method": "folda-compiled",
+      "length": 128,
+      "gen": 64,
+      "decode_ms": 15630.346333608031,
+      "decode_tok_s": 4.094598970106541,
+      "decode_samples_s": [
+        17.27305324934423,
+        14.174269834533334,
+        14.182885000482202,
+        16.396297166123986,
+        15.630346333608031
+      ],
+      "prefill_compile_s": 54.40203229151666,
+      "decode_compile_s": 45.6465002913028,
+      "match": true,
+      "tokens": [
+        32926,
+        271,
+        2132,
+        4977,
+        1075,
+        279,
+        1467,
+        498
+      ]
+    },
+    {
+      "method": "folda-compiled",
+      "length": 512,
+      "gen": 64,
+      "decode_ms": 15457.346709445119,
+      "decode_tok_s": 4.1404259866211826,
+      "decode_samples_s": [
+        15.457346709445119,
+        14.992633877322078,
+        15.640901250764728,
+        18.542326126247644,
+        14.940837001428008
+      ],
+      "prefill_compile_s": 137.8632976654917,
+      "decode_compile_s": 47.95924270711839,
+      "match": true,
+      "tokens": [
+        220,
+        196,
+        198,
+        197,
+        197,
+        195,
+        198,
+        197
+      ]
+    }
+  ]
+}
